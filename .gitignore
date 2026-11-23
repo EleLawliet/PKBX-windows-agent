@@ -1,0 +1,16 @@
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+*.binlog
+
+# PKBX device kit: internal contract, kept local only
+docs/vendor/
+*.device-state.json
+
+# Local agent data
+state.json
+games.json
+logs/

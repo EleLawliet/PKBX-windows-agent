@@ -227,7 +227,7 @@ public class StateVerifierTests
     [Theory]
     [InlineData(VerifyFailure.UnknownKey, RejectReason.UnknownKey)]
     [InlineData(VerifyFailure.BadSignature, RejectReason.BadSignature)]
-    [InlineData(VerifyFailure.KidMismatch, RejectReason.UnknownKey)]
+    [InlineData(VerifyFailure.KidMismatch, RejectReason.BadSignature)] // as verify.ts
     [InlineData(VerifyFailure.WrongStation, RejectReason.WrongStation)]
     [InlineData(VerifyFailure.Expired, RejectReason.Expired)]
     [InlineData(VerifyFailure.Replayed, RejectReason.Replayed)]

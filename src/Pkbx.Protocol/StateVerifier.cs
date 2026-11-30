@@ -18,8 +18,8 @@ public static class VerifyFailureExtensions
     /// <summary>The <c>AckPayload.reason</c> for a rejected state; null when there is none to send.</summary>
     public static RejectReason? ToRejectReason(this VerifyFailure failure) => failure switch
     {
-        VerifyFailure.UnknownKey or VerifyFailure.KidMismatch => RejectReason.UnknownKey,
-        VerifyFailure.BadSignature => RejectReason.BadSignature,
+        VerifyFailure.UnknownKey => RejectReason.UnknownKey,
+        VerifyFailure.BadSignature or VerifyFailure.KidMismatch => RejectReason.BadSignature,
         VerifyFailure.WrongStation => RejectReason.WrongStation,
         VerifyFailure.Expired => RejectReason.Expired,
         VerifyFailure.Replayed => RejectReason.Replayed,

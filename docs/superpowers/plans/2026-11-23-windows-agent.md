@@ -136,11 +136,11 @@ PKBX-windows-agent/
 
 **Files:** `Agent.Core/Dto/*.cs` + `DeviceJsonContext`, `DeviceApi.cs`, `AgentStore.cs`, `IProtector` (DPAPI en Service; en tests, identidad).
 
-- [ ] DTOs exactos de `protocol.md` §2, §4, §7 (`PairStartRequest`, `PairStatusResponse`, `PairResultPayload`, `KeysetPayload`, `SyncPayload`, `PollPayload`, `PollResultDto`, `AckPayload`, `ReportPayload`, …). `platform = "windows"`.
-- [ ] `DeviceApi` con `HttpClient`: `Pair`, `PairStatus`, `Poll`, `Ack`, `Reports` → `ApiResult` (Ok | Auth(code) | StaleSeq | RateLimited(retryAfter) | Failed). Timeout 8 s.
-- [ ] `AgentStore`: JSON atómico (temp + `File.Replace`) en `%ProgramData%\PKBX\agent\state.json`; credencial y semilla pasan por `IProtector`; implementa `ISeqStore` e `ISessionStore`; reportes en buffer persistidos.
-- [ ] Tests: ida y vuelta de cada DTO contra JSON de ejemplo de `protocol.md`; `ApiResult` con un `HttpMessageHandler` falso (401 `revoked`, 409 `stale_seq`, 429 con `Retry-After`).
-- [ ] Commit.
+- [x] DTOs exactos de `protocol.md` §2, §4, §7 (`PairStartRequest`, `PairStatusResponse`, `PairResultPayload`, `KeysetPayload`, `SyncPayload`, `PollPayload`, `PollResultDto`, `AckPayload`, `ReportPayload`, …). `platform = "windows"`.
+- [x] `DeviceApi` con `HttpClient`: `Pair`, `PairStatus`, `Poll`, `Ack`, `Reports` → `ApiResult` (Ok | Auth(code) | StaleSeq | RateLimited(retryAfter) | Failed). Timeout 8 s.
+- [x] `AgentStore`: JSON atómico (temp + `File.Replace`) en `%ProgramData%\PKBX\agent\state.json`; credencial y semilla pasan por `IProtector`; implementa `ISeqStore` e `ISessionStore`; reportes en buffer persistidos.
+- [x] Tests: ida y vuelta de cada DTO contra JSON de ejemplo de `protocol.md`; `ApiResult` con un `HttpMessageHandler` falso (401 `revoked`, 409 `stale_seq`, 429 con `Retry-After`).
+- [x] Commit.
 
 ### Task 8: Emparejamiento
 

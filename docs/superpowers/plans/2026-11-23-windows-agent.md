@@ -94,10 +94,10 @@ PKBX-windows-agent/
 
 **Files:** `ServerClock.cs`, `ReconnectPolicy.cs`; tests.
 
-- [ ] `ServerClock(TimeProvider)`: `OffsetMs`, `NowMs`, `DeviceNow`, `Learn(serverTime)` = `serverTime − deviceNow`.
-- [ ] `ReconnectPolicy(Random)`: 1.er intento 0–1000 ms; luego 1/2/4/8 s y 10 s, ×[0.8, 1.2]; `Reset()`.
-- [ ] Tests: port de `ReconnectPolicyTest.kt` (con `Random` sembrado) y offset aprendido con reloj ±25 s.
-- [ ] Commit.
+- [x] `ServerClock(TimeProvider)`: `OffsetMs`, `NowMs`, `DeviceNow`, `Learn(serverTime)` = `serverTime − deviceNow`.
+- [x] `ReconnectPolicy(Random)`: 1.er intento 0–1000 ms; luego 1/2/4/8 s y 10 s, ×[0.8, 1.2]; `Reset()`.
+- [x] Tests: port de `ReconnectPolicyTest.kt` (con `Random` sembrado) y offset aprendido con reloj ±25 s.
+- [x] Commit.
 
 ### Task 3: `seq`
 

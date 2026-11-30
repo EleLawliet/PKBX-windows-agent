@@ -119,10 +119,10 @@ PKBX-windows-agent/
 
 **Files:** `StateVerifier.cs`, `Model.cs` (PollResult, Command, Screen, …, `VerifyFailure`, `RejectReason`); tests.
 
-- [ ] `Verify(envelope, type, trusted, parse, identity, deviceNowMs, offsetMs)` → `Rejected(failure)` | `Stale(rev)` | `Accepted(result, staleCommand, freshCommand)`, en el orden de §5.3; nonces por 120 s de reloj del dispositivo; gracia de 5 s.
-- [ ] `MarkApplied(result)`.
-- [ ] Tests: port completo de `TrustAndValidationTest` (orden de rechazos, gracia 5 s, ventana de nonce, `rev` viejo, comando viejo, `poll_result` usado como `state`).
-- [ ] Commit.
+- [x] `Verify(envelope, type, trusted, parse, identity, deviceNowMs, offsetMs)` → `Rejected(failure)` | `Stale(rev)` | `Accepted(result, staleCommand, freshCommand)`, en el orden de §5.3; nonces por 120 s de reloj del dispositivo; gracia de 5 s.
+- [x] `MarkApplied(result)`.
+- [x] Tests: port completo de `TrustAndValidationTest` (orden de rechazos, gracia 5 s, ventana de nonce, `rev` viejo, comando viejo, `poll_result` usado como `state`).
+- [x] Commit.
 
 ### Task 6: Máquina de estados
 

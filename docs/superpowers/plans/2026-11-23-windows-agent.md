@@ -74,21 +74,21 @@ PKBX-windows-agent/
 
 **Files:** `Directory.Build.props`, `Directory.Packages.props`, `PkbxAgent.slnx`, los 5 proyectos y 4 de tests vacíos, `.gitignore` (incluye `docs/vendor/`).
 
-- [ ] Crear la solución con `dotnet new` (classlib ×3, worker, wpf, xunit ×4) y referencias según la tabla de proyectos del spec.
-- [ ] Centralizar versiones: `BouncyCastle.Cryptography`, `Microsoft.Extensions.Hosting.WindowsServices`, `Microsoft.Extensions.TimeProvider.Testing`, `xunit.v3`.
-- [ ] `dotnet build` y `dotnet test` en verde (0 tests).
-- [ ] Commit: `Scaffold the .NET 10 solution`.
+- [x] Crear la solución con `dotnet new` (classlib ×3, worker, wpf, xunit ×4) y referencias según la tabla de proyectos del spec.
+- [x] Centralizar versiones: `BouncyCastle.Cryptography`, `Microsoft.Extensions.Hosting.WindowsServices`, `Microsoft.Extensions.TimeProvider.Testing`, `xunit.v3`.
+- [x] `dotnet build` y `dotnet test` en verde (0 tests).
+- [x] Commit: `Scaffold the .NET 10 solution`.
 
 ### Task 1: Sobres y firma
 
 **Files:** `Pkbx.Protocol/Envelope.cs`, `Crypto.cs`, `Credential.cs`; tests `CryptoTests.cs`.
 
-- [ ] `EnvelopeType` con los 10 tipos y su `Wire`; `SigningInput.Of(type, payload)` = UTF-8 de `pkbx-device-v1\n{wire}\n{payload}`.
-- [ ] `Base64Url` sin padding; `DeviceKey` (seed 32 bytes → `Ed25519PrivateKeyParameters`), `PublicKey` raw base64url (43), `Sign(bytes)`; `Ed25519Verifier.Verify(publicKey, msg, sig)` que nunca lanza (falso ante basura).
-- [ ] Guardar la clave como la semilla de 32 bytes (lo que DPAPI cifra en Task 7).
-- [ ] `DeviceCredential.Generate()` (32 bytes aleatorios), `HashHex` = SHA-256 hex del texto, `Header` = `Device {value}`.
-- [ ] Tests: **el vector cruzado de arriba** (firma exacta y verificación); firma de un tipo no verifica como otro; payload alterado falla; clave de 43 y firma de 86 caracteres; `credentialHash("abc")`.
-- [ ] Commit: `Sign envelopes with Ed25519 (BouncyCastle) matching the TV agent`.
+- [x] `EnvelopeType` con los 10 tipos y su `Wire`; `SigningInput.Of(type, payload)` = UTF-8 de `pkbx-device-v1\n{wire}\n{payload}`.
+- [x] `Base64Url` sin padding; `DeviceKey` (seed 32 bytes → `Ed25519PrivateKeyParameters`), `PublicKey` raw base64url (43), `Sign(bytes)`; `Ed25519Verifier.Verify(publicKey, msg, sig)` que nunca lanza (falso ante basura).
+- [x] Guardar la clave como la semilla de 32 bytes (lo que DPAPI cifra en Task 7).
+- [x] `DeviceCredential.Generate()` (32 bytes aleatorios), `HashHex` = SHA-256 hex del texto, `Header` = `Device {value}`.
+- [x] Tests: **el vector cruzado de arriba** (firma exacta y verificación); firma de un tipo no verifica como otro; payload alterado falla; clave de 43 y firma de 86 caracteres; `credentialHash("abc")`.
+- [x] Commit: `Sign envelopes with Ed25519 (BouncyCastle) matching the TV agent`.
 
 ### Task 2: Reloj y reconexión
 

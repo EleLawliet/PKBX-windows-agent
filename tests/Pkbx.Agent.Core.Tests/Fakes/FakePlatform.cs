@@ -1,0 +1,57 @@
+using Pkbx.Agent.Core.Dto;
+using Pkbx.Protocol;
+
+namespace Pkbx.Agent.Core.Tests.Fakes;
+
+/// <summary>Plays pkbx's side of the signatures: a platform key that signs keysets, pair results and states.</summary>
+public sealed class FakePlatform
+{
+    public const string DeviceId = "dev_1";
+    public const string StationId = "st_1";
+
+    public FakePlatform(string kid = "k1") => (Kid, Key) = (kid, DeviceKey.Generate());
+
+    public string Kid { get; }
+    public DeviceKey Key { get; }
+    public DateTimeOffset Now { get; set; } = DateTimeOffset.Parse("2026-11-23T18:00:00Z");
+    public long Rev { get; set; } = 1;
+    private int _nonce;
+
+    public SignedKeysetDto Keyset(params FakePlatform[] signers)
+    {
+        var payload = DeviceJson.Serialize(new KeysetPayloadDto(Now, [new KeysetKeyDto(Kid, Key.PublicKey, Now.AddDays(-1), null)]));
+        var by = signers.Length == 0 ? [this] : signers;
+        return new SignedKeysetDto(payload,
+            [.. by.Select(s => new KeysetSignatureDto(s.Kid, new EnvelopeSigner(s.Key).Seal(EnvelopeType.Keyset, s.Kid, payload).Sig))]);
+    }
+
+    public EnvelopeDto PairResult(string? gatewayUrl = "https://devices.pkbx.test", EnvelopeType? signAs = null, DeviceKey? signWith = null)
+    {
+        var payload = DeviceJson.Serialize(new PairResultDto(DeviceId, StationId, "ar_1", "PC 3", Now, NextNonce(),
+            Now, Now.AddSeconds(30), gatewayUrl));
+        return EnvelopeDto.From(new EnvelopeSigner(signWith ?? Key).Seal(signAs ?? EnvelopeType.PairResult, Kid, payload));
+    }
+
+    /// <summary>A whole state as the server builds it.</summary>
+    public PollResultDto State(
+        long cmdSeq = 0,
+        string kind = "none",
+        string desired = "locked",
+        string? sessionId = null,
+        DateTimeOffset? endsAt = null,
+        string screen = "locked",
+        QrDto? qr = null,
+        GamesDto? games = null,
+        string? gatewayUrl = "https://devices.pkbx.test",
+        long? rev = null,
+        string deviceId = DeviceId) =>
+        new(StationId, deviceId, Kid, Now, Now.AddSeconds(30), NextNonce(), Now, 600_000,
+            new CommandDto(cmdSeq, kind, desired, sessionId, endsAt, null),
+            null, qr, new ScreenDto(screen, "screen." + screen, new Dictionary<string, System.Text.Json.JsonElement>()),
+            [Kid], rev ?? Rev, gatewayUrl, Games: games);
+
+    public Envelope Seal(PollResultDto state, EnvelopeType type, DeviceKey? signWith = null) =>
+        new EnvelopeSigner(signWith ?? Key).Seal(type, Kid, DeviceJson.Serialize(state));
+
+    private string NextNonce() => Base64Url.Encode(BitConverter.GetBytes(++_nonce));
+}

@@ -50,6 +50,9 @@ public sealed class KeysetTrust(
 
     public bool Verify(Envelope envelope, EnvelopeType type) => _current.Verify(envelope, type, verifier);
 
+    /// <summary>Verifies with other keys, e.g. a <see cref="Candidate"/> not committed yet.</summary>
+    public bool Verify(Envelope envelope, EnvelopeType type, TrustedKeys keys) => keys.Verify(envelope, type, verifier);
+
     /// <summary>
     /// Checks a keyset without changing anything. With no key trusted, some signature must verify
     /// with a key of the keyset itself; otherwise with a key trusted now. Signatures are over

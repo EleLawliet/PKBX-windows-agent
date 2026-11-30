@@ -146,10 +146,10 @@ PKBX-windows-agent/
 
 **Files:** `StationAgent.cs` (parte de pairing); tests.
 
-- [ ] Generar clave y credencial si faltan (guardar antes de llamar), `Pair`, mostrar código, `PairStatus` cada `pollMs` con sobre `pair_status` (`kid = pairingId`), `expired` → código nuevo.
-- [ ] `paired`: keyset autofirmado → verificar `pair_result` → aprender reloj → guardar ids, `stationLabel`, `gatewayUrl`, claves; encolar `version { agentVersion, os }`.
-- [ ] Tests con `DeviceApi` falso: código → pending → paired; keyset no autofirmado no empareja; `pair_result` mal firmado no empareja.
-- [ ] Commit.
+- [x] Generar clave y credencial si faltan (guardar antes de llamar), `Pair`, mostrar código, `PairStatus` cada `pollMs` con sobre `pair_status` (`kid = pairingId`), `expired` → código nuevo.
+- [x] `paired`: keyset autofirmado → verificar `pair_result` → aprender reloj → guardar ids, `stationLabel`, `gatewayUrl`, claves; encolar `version { agentVersion, os }`.
+- [x] Tests con `DeviceApi` falso: código → pending → paired; keyset no autofirmado no empareja; `pair_result` mal firmado no empareja.
+- [x] Commit.
 
 ### Task 9: Cliente del gateway
 

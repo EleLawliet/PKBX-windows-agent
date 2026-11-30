@@ -59,6 +59,20 @@ public class KeysetTrustTests
     }
 
     [Fact]
+    public void A_message_can_be_verified_with_a_candidate_before_it_is_committed()
+    {
+        var k1 = DeviceKey.Generate();
+        var trust = new KeysetTrust(V);
+        const string ks = """{"keys":["k1"]}""";
+        var candidate = trust.Candidate(Keys(("k1", k1)), ks, [Signed(k1, "k1", ks)], null)!;
+        var env = new EnvelopeSigner(k1).Seal(EnvelopeType.PairResult, "k1", "{}");
+
+        Assert.True(trust.Verify(env, EnvelopeType.PairResult, candidate));
+        Assert.False(trust.Verify(env, EnvelopeType.State, candidate));
+        Assert.False(trust.Verify(env, EnvelopeType.PairResult));
+    }
+
+    [Fact]
     public void A_signature_of_another_type_does_not_count()
     {
         var k1 = DeviceKey.Generate();

@@ -111,9 +111,9 @@ PKBX-windows-agent/
 
 **Files:** `KeysetTrust.cs`; tests.
 
-- [ ] `Candidate(newKeys, payload, sigs)` (firma tipo `keyset`; sin confianza previa debe ser autofirmado) sin cambiar nada; `Commit(keys, etag)`; `Clear()`.
-- [ ] Tests: port de `TrustAndValidationTest` (keyset): autofirmado, co-firmado, firma de otro tipo no cuenta, claves ausentes se descartan.
-- [ ] Commit.
+- [x] `Candidate(newKeys, payload, sigs)` (firma tipo `keyset`; sin confianza previa debe ser autofirmado) sin cambiar nada; `Commit(keys, etag)`; `Clear()`.
+- [x] Tests: port de `TrustAndValidationTest` (keyset): autofirmado, co-firmado, firma de otro tipo no cuenta, claves ausentes se descartan.
+- [x] Commit.
 
 ### Task 5: Verificador de estados
 

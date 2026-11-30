@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <!-- The shell is net10.0-windows (WPF); its pure Rules compile here as linked sources so they test on any OS. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\Pkbx.Agent.Shell\Rules\**\*.cs" LinkBase="Rules" />
+  </ItemGroup>
+</Project>

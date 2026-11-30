@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Pkbx.Protocol\Pkbx.Protocol.csproj" />
+  </ItemGroup>
+</Project>

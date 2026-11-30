@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Pkbx.Agent.Core/Pkbx.Agent.Core.csproj" />
+    <Project Path="src/Pkbx.Agent.Service/Pkbx.Agent.Service.csproj" />
+    <Project Path="src/Pkbx.Agent.Shell/Pkbx.Agent.Shell.csproj" />
+    <Project Path="src/Pkbx.Ipc/Pkbx.Ipc.csproj" />
+    <Project Path="src/Pkbx.Protocol/Pkbx.Protocol.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Pkbx.Agent.Core.Tests/Pkbx.Agent.Core.Tests.csproj" />
+    <Project Path="tests/Pkbx.Agent.Shell.Tests/Pkbx.Agent.Shell.Tests.csproj" />
+    <Project Path="tests/Pkbx.Ipc.Tests/Pkbx.Ipc.Tests.csproj" />
+    <Project Path="tests/Pkbx.Protocol.Tests/Pkbx.Protocol.Tests.csproj" />
+  </Folder>
+</Solution>

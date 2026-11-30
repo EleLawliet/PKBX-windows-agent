@@ -103,9 +103,9 @@ PKBX-windows-agent/
 
 **Files:** `SeqCounter.cs` (+ `ISeqStore`); tests.
 
-- [ ] `Next()` guarda antes de devolver; `AtLeast(n)`; seguro entre hilos (`lock`).
-- [ ] Tests: no se repite tras "reinicio" (nuevo contador sobre el mismo store); `AtLeast` nunca baja.
-- [ ] Commit.
+- [x] `Next()` guarda antes de devolver; `AtLeast(n)`; seguro entre hilos (`lock`).
+- [x] Tests: no se repite tras "reinicio" (nuevo contador sobre el mismo store); `AtLeast` nunca baja.
+- [x] Commit.
 
 ### Task 4: Keyset
 

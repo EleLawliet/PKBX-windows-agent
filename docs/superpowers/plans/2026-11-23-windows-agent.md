@@ -128,9 +128,9 @@ PKBX-windows-agent/
 
 **Files:** `StationStateMachine.cs` (+ `ISessionStore`, `StationEvent`, `ApplyResult`, `LockReason`, `Usage`); tests con `FakeTimeProvider`.
 
-- [ ] Port de `StationStateMachine.kt`: `Boot`, `Apply`, `LockNow`, timer a `endsAt` con re-armado si dispara antes (>25 ms), avisos a 5 y 1 min, hold sin sesión, `EXPIRED`.
-- [ ] Tests: port de `StationStateMachineTest.kt` completo, más **cambiar la hora de Windows a mitad de sesión** (avanzar el reloj del dispositivo y re-aprender el offset) sin que el bloqueo se mueva.
-- [ ] Commit.
+- [x] Port de `StationStateMachine.kt`: `Boot`, `Apply`, `LockNow`, timer a `endsAt` con re-armado si dispara antes (>25 ms), avisos a 5 y 1 min, hold sin sesión, `EXPIRED`.
+- [x] Tests: port de `StationStateMachineTest.kt` completo, más **cambiar la hora de Windows a mitad de sesión** (avanzar el reloj del dispositivo y re-aprender el offset) sin que el bloqueo se mueva.
+- [x] Commit.
 
 ### Task 7: DTOs, HTTP y store
 

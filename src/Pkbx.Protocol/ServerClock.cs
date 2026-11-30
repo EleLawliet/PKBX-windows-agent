@@ -1,24 +1,50 @@
 namespace Pkbx.Protocol;
 
 /// <summary>
-/// Keeps the offset between the device clock and the server's (protocol §5 rule 2):
-/// <c>serverNow = deviceNow + offset</c>, with <c>offset = serverTime − deviceNow</c> taken from the
-/// last verified state. Session ends are compared against server time, so a wrong PC clock
-/// neither shortens nor stretches a paid session. <c>sentAt</c> uses <see cref="DeviceNow"/>.
+/// The server clock as the device knows it (protocol §5 rule 2). Each verified <c>serverTime</c>
+/// is an anchor; server time now is that anchor plus the time elapsed since, measured on the
+/// monotonic clock. So a wrong PC clock, or one changed by hand mid-session, neither shortens nor
+/// stretches a paid session. <see cref="DeviceNow"/> is the PC's own clock, for <c>sentAt</c>.
 /// </summary>
-public sealed class ServerClock(TimeProvider time, long offsetMs = 0)
+public sealed class ServerClock
 {
-    private long _offsetMs = offsetMs;
+    private readonly TimeProvider _time;
+    private readonly Lock _gate = new();
+    private long _anchorServerMs;
+    private long _anchorTimestamp;
 
-    public long OffsetMs => Interlocked.Read(ref _offsetMs);
+    /// <param name="offsetMs">A previously learnt <c>serverTime − deviceNow</c>, used until the first <see cref="Learn"/>.</param>
+    public ServerClock(TimeProvider time, long offsetMs = 0)
+    {
+        _time = time;
+        _anchorTimestamp = time.GetTimestamp();
+        _anchorServerMs = time.GetUtcNow().ToUnixTimeMilliseconds() + offsetMs;
+    }
 
-    public DateTimeOffset DeviceNow => time.GetUtcNow();
+    public DateTimeOffset DeviceNow => _time.GetUtcNow();
     public long DeviceNowMs => DeviceNow.ToUnixTimeMilliseconds();
 
-    public long NowMs => DeviceNowMs + OffsetMs;
+    public long NowMs
+    {
+        get
+        {
+            lock (_gate)
+                return _anchorServerMs + (long)_time.GetElapsedTime(_anchorTimestamp).TotalMilliseconds;
+        }
+    }
+
     public DateTimeOffset Now => DateTimeOffset.FromUnixTimeMilliseconds(NowMs);
 
-    /// <summary>Learns the offset from the <c>serverTime</c> of a verified message.</summary>
-    public void Learn(DateTimeOffset serverTime) =>
-        Interlocked.Exchange(ref _offsetMs, serverTime.ToUnixTimeMilliseconds() - DeviceNowMs);
+    /// <summary><c>serverNow − deviceNow</c>: what to persist, and how far the PC clock is off.</summary>
+    public long OffsetMs => NowMs - DeviceNowMs;
+
+    /// <summary>Anchors server time on the <c>serverTime</c> of a verified message.</summary>
+    public void Learn(DateTimeOffset serverTime)
+    {
+        lock (_gate)
+        {
+            _anchorTimestamp = _time.GetTimestamp();
+            _anchorServerMs = serverTime.ToUnixTimeMilliseconds();
+        }
+    }
 }

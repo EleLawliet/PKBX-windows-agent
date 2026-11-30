@@ -155,10 +155,10 @@ PKBX-windows-agent/
 
 **Files:** `Gateway/SocketIoPacket.cs`, `Gateway/GatewayConnection.cs`; tests.
 
-- [ ] Port de `SocketIoPacket.kt`: codificar/decodificar paquetes EIO 4 (`0` open, `2` ping, `3` pong, `4` message) y SIO 5 (`0` connect con `auth`, `2` event con ack id, `3` ack, `4` connect_error).
-- [ ] `GatewayConnection` sobre `ClientWebSocket`: URL `{gatewayUrl}/socket.io/?EIO=4&transport=websocket`, handshake con `{ auth: { credential } }`, responde pings, `EmitAsync(name, body, timeout 10 s)` con ack id, eventos `state` y `closing`, rechazo de handshake como excepción con el código; timeout propio de 10 s al conectar.
-- [ ] Tests: port de `SocketIoPacketTest.kt`; un servidor WebSocket en proceso (`Kestrel` en loopback) que hace handshake, ping, ack y `connect_error unauthorized`.
-- [ ] Commit.
+- [x] Port de `SocketIoPacket.kt`: codificar/decodificar paquetes EIO 4 (`0` open, `2` ping, `3` pong, `4` message) y SIO 5 (`0` connect con `auth`, `2` event con ack id, `3` ack, `4` connect_error).
+- [x] `GatewayConnection` sobre `ClientWebSocket`: URL `{gatewayUrl}/socket.io/?EIO=4&transport=websocket`, handshake con `{ auth: { credential } }`, responde pings, `EmitAsync(name, body, timeout 10 s)` con ack id, eventos `state` y `closing`, rechazo de handshake como excepción con el código; timeout propio de 10 s al conectar.
+- [x] Tests: port de `SocketIoPacketTest.kt`; un servidor WebSocket en proceso (`Kestrel` en loopback) que hace handshake, ping, ack y `connect_error unauthorized`.
+- [x] Commit.
 
 ### Task 10: El loop del agente
 

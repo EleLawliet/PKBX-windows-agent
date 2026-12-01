@@ -178,11 +178,11 @@ PKBX-windows-agent/
 
 **Files:** `Pkbx.Ipc/Messages.cs`, `PipeFraming.cs`; `Service/ShellPipeServer.cs`; `Shell/PipeClient.cs`; tests.
 
-- [ ] Servicio → shell: `UiState` (modo, textos ya resueltos, marca, QR, `endsAt`, offset, juegos visibles, `extendOffer`, `seeStaff`, `online`).
-- [ ] Shell → servicio: `Heartbeat` (cada 2 s), `LaunchedGame { gameId }`, `ExtendRequest { minutes }`, `StopRequest`.
-- [ ] Pipe con ACL (SYSTEM + grupo del usuario de quiosco), JSON por línea, reconexión del cliente.
-- [ ] Tests de framing y de un par cliente-servidor en proceso.
-- [ ] Commit.
+- [x] Servicio → shell: `UiState` (modo, textos ya resueltos, marca, QR, `endsAt`, offset, juegos visibles, `extendOffer`, `seeStaff`, `online`).
+- [x] Shell → servicio: `Heartbeat` (cada 2 s), `LaunchedGame { gameId }`, `ExtendRequest { minutes }`, `StopRequest`.
+- [x] Pipe con ACL (SYSTEM + grupo del usuario de quiosco), JSON por línea, reconexión del cliente.
+- [x] Tests de framing y de un par cliente-servidor en proceso.
+- [x] Commit.
 
 ### Task 12: Servicio de Windows
 

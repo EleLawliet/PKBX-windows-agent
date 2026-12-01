@@ -4,6 +4,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Pkbx.Protocol\Pkbx.Protocol.csproj" />
+    <ProjectReference Include="..\Pkbx.Ipc\Pkbx.Ipc.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Pkbx.Agent.Core.Tests" />

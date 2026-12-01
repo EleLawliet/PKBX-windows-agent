@@ -188,11 +188,11 @@ PKBX-windows-agent/
 
 **Files:** `Program.cs`, `AgentWorker.cs`, `DpapiProtector.cs`, `install/install.ps1`, `uninstall.ps1`.
 
-- [ ] Host con `AddWindowsService`, Event Log y archivo de log; arranca `StationAgent`; publica UiState al pipe.
-- [ ] Vigilar el latido del shell: > 10 s sin latido estando emparejado → `tamper kiosk_removed` (una vez por caída).
-- [ ] `install.ps1`: copiar a `%ProgramFiles%\PKBX\Agent`, crear `%ProgramData%\PKBX\agent` con ACL, `sc.exe create PkbxAgent start= auto`, recuperación ante fallo (reiniciar), parámetro `-BaseUrl https://pkbx.land`.
+- [x] Host con `AddWindowsService`, Event Log y archivo de log; arranca `StationAgent`; publica UiState al pipe.
+- [x] Vigilar el latido del shell: > 10 s sin latido estando emparejado → `tamper kiosk_removed` (una vez por caída).
+- [x] `install.ps1`: copiar a `%ProgramFiles%\PKBX\Agent`, crear `%ProgramData%\PKBX\agent` con ACL, `sc.exe create PkbxAgent start= auto`, recuperación ante fallo (reiniciar), parámetro `-BaseUrl https://pkbx.land`.
 - [ ] Probar en un PC: instalar, ver el código en el log, emparejar desde PKBX.
-- [ ] Commit.
+- [x] Commit.
 
 ### Task 13: Shell — pantallas
 

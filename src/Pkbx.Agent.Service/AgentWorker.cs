@@ -1,0 +1,89 @@
+using Pkbx.Agent.Core;
+using Pkbx.Agent.Core.Dto;
+using Pkbx.Agent.Core.Gateway;
+using Pkbx.Ipc;
+
+namespace Pkbx.Agent.Service;
+
+public sealed class AgentOptions
+{
+    /// <summary>PKBX's base URL, set at install time (<c>-BaseUrl</c>).</summary>
+    public string BaseUrl { get; set; } = "https://pkbx.land";
+
+    /// <summary>The kiosk account allowed on the pipe, e.g. <c>.\pkbx-kiosk</c>. Empty: current user only (development).</summary>
+    public string? KioskAccount { get; set; }
+
+    public string? StatePath { get; set; }
+}
+
+/// <summary>
+/// The Windows service: runs the <see cref="StationAgent"/>, publishes its view to the shell over
+/// the pipe, forwards the shell's requests, and reports <c>kiosk_removed</c> when the shell's
+/// heartbeat stops for more than 10 s while paired (once per outage).
+/// </summary>
+public sealed class AgentWorker(AgentOptions options, ILogger<AgentWorker> log, ILoggerFactory loggers) : BackgroundService
+{
+    private static readonly TimeSpan HeartbeatLimit = TimeSpan.FromSeconds(10);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        log.LogInformation("PKBX agent {Version} starting against {BaseUrl}", AgentInfo.Version, options.BaseUrl);
+
+        var store = new AgentStore(options.StatePath ?? AgentStore.DefaultPath, new DpapiProtector());
+        using var http = new HttpClient();
+        var api = new DeviceApi(http, new Uri(options.BaseUrl));
+        await using var agent = new StationAgent(api, new GatewayConnector(loggers.CreateLogger<GatewayConnector>()),
+            store, TimeProvider.System, loggers.CreateLogger<StationAgent>());
+        await using var pipe = CreatePipe();
+
+        using var watchdog = new HeartbeatWatchdog(TimeProvider.System, HeartbeatLimit,
+            armed: () => store.State.Paired is not null,
+            onGap: gap =>
+            {
+                log.LogWarning("No heartbeat from the shell for {Gap}: kiosk_removed", gap);
+                agent.ReportTamper(TamperSignal.KioskRemoved, (long)gap.TotalMilliseconds);
+            });
+
+        string? shownCode = null;
+        agent.Changed += view =>
+        {
+            if (view.PairingCode?.Code is { } code && code != shownCode)
+                log.LogInformation("Pairing code {Code} (valid until {ExpiresAt:o})", code, view.PairingCode.ExpiresAt);
+            shownCode = view.PairingCode?.Code;
+            pipe.Publish(UiStateBuilder.Build(view));
+        };
+        pipe.MessageReceived += message =>
+        {
+            switch (message)
+            {
+                case Heartbeat: watchdog.Beat(); break;
+                case LaunchedGame g: agent.ReportGameLaunched(g.GameId); break;
+                case ExtendRequest e: agent.RequestExtension(e.Minutes); break;
+                case StopRequest: agent.RequestStop(); break;
+            }
+        };
+        pipe.ClientsChanged += n => log.LogInformation("Shell connections: {Count}", n);
+
+        pipe.Publish(UiStateBuilder.Build(agent.View));
+        pipe.Start();
+        watchdog.Start();
+        try
+        {
+            await agent.RunAsync(stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            log.LogInformation("PKBX agent stopping");
+        }
+    }
+
+    private PipeServer CreatePipe()
+    {
+        if (string.IsNullOrWhiteSpace(options.KioskAccount))
+        {
+            log.LogWarning("No kiosk account configured: the pipe uses default permissions (development only)");
+            return new PipeServer(PipeServer.DefaultName);
+        }
+        return ShellPipeServer.Create(ShellPipeServer.ResolveAccount(options.KioskAccount), log);
+    }
+}

@@ -27,6 +27,8 @@ namespace Pkbx.Agent.Core.Dto;
 [JsonSerializable(typeof(ReportsRequest))]
 [JsonSerializable(typeof(ReportsResponse))]
 [JsonSerializable(typeof(OkResponse))]
+[JsonSerializable(typeof(SocketReply))]
+[JsonSerializable(typeof(ClosingDto))]
 [JsonSerializable(typeof(ErrorResponse))]
 [JsonSerializable(typeof(PollResponse))]
 [JsonSerializable(typeof(PollResultDto))]

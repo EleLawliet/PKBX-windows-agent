@@ -13,7 +13,17 @@ public sealed class FakePlatform
 
     public string Kid { get; }
     public DeviceKey Key { get; }
-    public DateTimeOffset Now { get; set; } = DateTimeOffset.Parse("2026-11-23T18:00:00Z");
+    private DateTimeOffset _now = DateTimeOffset.Parse("2026-11-23T18:00:00Z");
+
+    /// <summary>When set, the server clock follows this time provider (plus <see cref="SkewMs"/>).</summary>
+    public TimeProvider? Time { get; set; }
+    public long SkewMs { get; set; }
+
+    public DateTimeOffset Now
+    {
+        get => Time is null ? _now : Time.GetUtcNow().AddMilliseconds(SkewMs);
+        set => _now = value;
+    }
     public long Rev { get; set; } = 1;
     private int _nonce;
 

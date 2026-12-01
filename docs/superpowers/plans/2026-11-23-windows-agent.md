@@ -164,15 +164,15 @@ PKBX-windows-agent/
 
 **Files:** `StationAgent.cs` (resto); tests con API y gateway falsos.
 
-- [ ] Socket: conectar al `gatewayUrl` verificado más reciente; `hello` primero; `ReconnectPolicy.Reset()` solo con `hello` aceptado; manejar `state` empujado igual que una respuesta.
-- [ ] `HandleState(response, type)`: keyset candidato → verificar → aplicar → ack de comando nuevo (`applied` / `rejected expired`) → `MarkApplied` → guardar → publicar UiState. Rechazo: ack `rejected` con `cmdSeq` = último aplicado.
-- [ ] `sync` 5 s antes de `qr.expiresAt` (con reintento 1/2/4… ≤ 30 s si vuelve el mismo token) y cada 5 min; `sync` inmediato tras un bloqueo no comandado.
-- [ ] Poll HTTP cada `nextPollMs` siempre; mientras el socket está arriba aplicar el poll solo si `rev` es nuevo.
-- [ ] Reportes: `usage` en buffer al bloquear una sesión real (`offline` si no había red), envío inmediato tras cada cambio; `stop`, `extension_request`, `tamper`, `game_launched` (una vez por juego y sesión).
-- [ ] Un mensaje en vuelo a la vez para ambos transportes (`SemaphoreSlim(1)`), sin cola mientras el socket está caído.
-- [ ] `closing replaced` → no reconectar, seguir con poll, avisar en log. `revoked`/`repair_required` por socket → bloquear y confirmar con poll; 401 HTTP igual → borrar y emparejar.
-- [ ] Tests: unlock < 1 s tras `state`; bloqueo en `endsAt` sin red; `replaced` no reconecta; `revoked` sin confirmar no borra; `seq` estrictamente creciente entre socket y HTTP.
-- [ ] Commit.
+- [x] Socket: conectar al `gatewayUrl` verificado más reciente; `hello` primero; `ReconnectPolicy.Reset()` solo con `hello` aceptado; manejar `state` empujado igual que una respuesta.
+- [x] `HandleState(response, type)`: keyset candidato → verificar → aplicar → ack de comando nuevo (`applied` / `rejected expired`) → `MarkApplied` → guardar → publicar UiState. Rechazo: ack `rejected` con `cmdSeq` = último aplicado.
+- [x] `sync` 5 s antes de `qr.expiresAt` (con reintento 1/2/4… ≤ 30 s si vuelve el mismo token) y cada 5 min; `sync` inmediato tras un bloqueo no comandado.
+- [x] Poll HTTP cada `nextPollMs` siempre; mientras el socket está arriba aplicar el poll solo si `rev` es nuevo.
+- [x] Reportes: `usage` en buffer al bloquear una sesión real (`offline` si no había red), envío inmediato tras cada cambio; `stop`, `extension_request`, `tamper`, `game_launched` (una vez por juego y sesión).
+- [x] Un mensaje en vuelo a la vez para ambos transportes (`SemaphoreSlim(1)`), sin cola mientras el socket está caído.
+- [x] `closing replaced` → no reconectar, seguir con poll, avisar en log. `revoked`/`repair_required` por socket → bloquear y confirmar con poll; 401 HTTP igual → borrar y emparejar.
+- [x] Tests: unlock < 1 s tras `state`; bloqueo en `endsAt` sin red; `replaced` no reconecta; `revoked` sin confirmar no borra; `seq` estrictamente creciente entre socket y HTTP.
+- [x] Commit.
 
 ### Task 11: IPC
 

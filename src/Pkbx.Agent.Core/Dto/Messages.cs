@@ -160,6 +160,18 @@ public sealed record ReportsResponse(IReadOnlyList<ReportResultDto> Results);
 
 public sealed record OkResponse(bool Ok);
 
+/// <summary>Every socket acknowledgement: <c>{ ok: true, ... }</c> or <c>{ ok: false, error }</c> (protocol §4).</summary>
+public sealed record SocketReply(
+    bool Ok,
+    string? Error = null,
+    EnvelopeDto? Result = null,
+    SignedKeysetDto? Keyset = null,
+    string? KeysetEtag = null,
+    IReadOnlyList<ReportResultDto>? Results = null);
+
+/// <summary>Body of the socket <c>closing</c> event.</summary>
+public sealed record ClosingDto(string Reason);
+
 public sealed record ErrorResponse(string Error, string? Message = null);
 
 // ---- server → device ----

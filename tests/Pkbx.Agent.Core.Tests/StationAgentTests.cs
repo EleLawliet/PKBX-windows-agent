@@ -1,0 +1,391 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Pkbx.Agent.Core.Dto;
+using Pkbx.Agent.Core.Tests.Fakes;
+using Pkbx.Protocol;
+
+namespace Pkbx.Agent.Core.Tests;
+
+public sealed class StationAgentTests : IAsyncDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "pkbx-agent-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeTimeProvider _time = new(DateTimeOffset.Parse("2026-11-23T18:00:00Z"));
+    private readonly FakePlatform _platform = new();
+    private readonly FakeDeviceApi _api = new();
+    private readonly FakeGateway _gateway;
+    private readonly AgentStore _store;
+    private readonly StationAgent _agent;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly ConcurrentQueue<long> _seqs = new(); // every seq, in the order it left, both transports
+    private PollResultDto _serverState;
+    private Task? _run;
+
+    public StationAgentTests()
+    {
+        _platform.Time = _time;
+        _platform.SkewMs = 25_000; // the PC clock is 25 s slow
+        _gateway = new FakeGateway(_platform);
+        _serverState = _platform.State();
+        _gateway.CurrentState = () => _serverState with { Nonce = Guid.NewGuid().ToString("N"), ServerTime = _platform.Now, IssuedAt = _platform.Now, ExpiresAt = _platform.Now.AddSeconds(30) };
+        _gateway.Override = (name, body) => { LogSeqs(name, body); return null; };
+        _api.OnPoll = e => { LogSeqs("poll", DeviceJson.Serialize(EnvelopeDto.From(e))); return PollOk(_gateway.CurrentState()); };
+        var onAck = _api.OnAck;
+        _api.OnAck = e => { LogSeqs("ack", DeviceJson.Serialize(EnvelopeDto.From(e))); return onAck(e); };
+        var onReports = _api.OnReports;
+        _api.OnReports = r => { foreach (var e in r) _seqs.Enqueue(DeviceJson.Deserialize<ReportPayload>(e.Payload).Seq); return onReports(r); };
+
+        _store = new AgentStore(Path.Combine(_dir, "state.json"), new IdentityProtector());
+        _store.SetSecrets(DeviceCredential.Generate(), DeviceKey.Generate());
+        _store.Update(s => s with
+        {
+            Paired = new PairedIdentity(FakePlatform.DeviceId, FakePlatform.StationId, "ar_1", "PC 3"),
+            GatewayUrl = "https://devices.pkbx.test",
+            TrustedKeys = new Dictionary<string, string> { [_platform.Kid] = _platform.Key.PublicKey },
+            KeysetEtag = "e1",
+        });
+        _agent = new StationAgent(_api, _gateway, _store, _time, NullLogger.Instance, new Random(1));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        if (_run is not null) await Task.WhenAny(_run, Task.Delay(5_000));
+        await _agent.DisposeAsync();
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    private void LogSeqs(string name, string body)
+    {
+        if (name == "report")
+        {
+            foreach (var e in DeviceJson.Deserialize<ReportsRequest>(body).Reports)
+                _seqs.Enqueue(DeviceJson.Deserialize<ReportPayload>(e.Payload).Seq);
+            return;
+        }
+        var env = DeviceJson.Deserialize<EnvelopeDto>(body);
+        using var doc = System.Text.Json.JsonDocument.Parse(env.Payload);
+        _seqs.Enqueue(doc.RootElement.GetProperty("seq").GetInt64());
+    }
+
+    private ApiResult<PollResponse> PollOk(PollResultDto state) =>
+        new ApiResult<PollResponse>.Ok(new PollResponse(EnvelopeDto.From(_platform.Seal(state, EnvelopeType.PollResult))));
+
+    private PollResultDto Unlock(long cmdSeq, double minutes, string? sessionId = "ses_1", long? rev = null) =>
+        _platform.State(cmdSeq, "unlock", "unlocked", sessionId, _platform.Now.AddMinutes(minutes),
+            screen: sessionId is null ? "hold" : "unlocked", rev: rev ?? cmdSeq + 1);
+
+    private async Task Start()
+    {
+        _run = _agent.RunAsync(_stop.Token);
+        await Until(() => _gateway.Current is { } c && c.Emitted.Any(e => e.Name == "hello"));
+    }
+
+    /// <summary>Waits in real time (fake time frozen) for a condition reached without any timer.</summary>
+    private static async Task Until(Func<bool> condition, int timeoutMs = 3_000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!condition())
+        {
+            if (Environment.TickCount64 > deadline) throw new TimeoutException("condition not reached");
+            await Task.Delay(5);
+        }
+    }
+
+    /// <summary>Moves fake time forward in small steps, letting the agent's loops run between them.</summary>
+    private async Task Advance(TimeSpan by, TimeSpan? step = null)
+    {
+        var end = _time.GetUtcNow() + by;
+        var s = step ?? TimeSpan.FromMilliseconds(250);
+        while (_time.GetUtcNow() < end)
+        {
+            var next = _time.GetUtcNow() + s > end ? end - _time.GetUtcNow() : s;
+            _time.Advance(next);
+            await Task.Delay(2);
+        }
+    }
+
+    private void Push(PollResultDto state, EnvelopeType? signAs = null)
+    {
+        _serverState = state;
+        _gateway.Current!.Push("state", _gateway.StatePush(state, signAs));
+    }
+
+    private IEnumerable<AckPayload> Acks() =>
+        _gateway.Connections.SelectMany(c => c.Emitted).Where(e => e.Name == "ack")
+            .Select(e => DeviceJson.Deserialize<AckPayload>(DeviceJson.Deserialize<EnvelopeDto>(e.Body).Payload))
+            .Concat(_api.Bodies<Envelope>("ack").Select(e => DeviceJson.Deserialize<AckPayload>(e.Payload)));
+
+    private IEnumerable<ReportBody> SentReports() =>
+        _gateway.Connections.SelectMany(c => c.Emitted).Where(e => e.Name == "report")
+            .SelectMany(e => DeviceJson.Deserialize<ReportsRequest>(e.Body).Reports)
+            .Concat(_api.Bodies<IReadOnlyList<Envelope>>("reports").SelectMany(r => r).Select(EnvelopeDto.From))
+            .Select(e => DeviceJson.Deserialize<ReportPayload>(e.Payload).Body);
+
+    [Fact]
+    public async Task Hello_is_the_first_message_and_carries_the_lock_state()
+    {
+        await Start();
+        var first = _gateway.Current!.Emitted.First();
+        Assert.Equal("hello", first.Name);
+        var hello = DeviceJson.Deserialize<SyncPayload>(DeviceJson.Deserialize<EnvelopeDto>(first.Body).Payload);
+        Assert.Equal(("windows", "locked", "e1"), (hello.Platform, hello.LockState, hello.KeysetEtag));
+    }
+
+    [Fact]
+    public async Task A_pushed_unlock_opens_the_station_within_a_second_and_is_acked_once()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+
+        var pushedAt = Environment.TickCount64;
+        Push(Unlock(cmdSeq: 1, minutes: 60));
+        await Until(() => _agent.LockState == LockState.Unlocked, timeoutMs: 1_000);
+        Assert.True(Environment.TickCount64 - pushedAt < 1_000);
+
+        await Until(() => Acks().Any());
+        Push(_platform.State(1, "unlock", "unlocked", "ses_1", _serverState.Command.EndsAt, screen: "unlocked", rev: 2)); // same command again
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        var ack = Assert.Single(Acks());
+        Assert.Equal((1L, "applied", "unlocked", (string?)null), (ack.CmdSeq, ack.Result, ack.LockState, ack.Reason));
+    }
+
+    [Fact]
+    public async Task The_station_locks_at_ends_at_with_no_network_and_reports_usage_offline_later()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        var endsAt = _platform.Now.AddMinutes(30);
+        Push(_platform.State(1, "unlock", "unlocked", "ses_1", endsAt, screen: "unlocked", rev: 2));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+
+        // the network goes away: socket closed, gateway unreachable, HTTP failing
+        _gateway.Refuse = () => throw new TimeoutException("unreachable");
+        var poll = _api.OnPoll;
+        _api.OnPoll = _ => new ApiResult<PollResponse>.Failed(0, "network");
+        _api.OnReports = _ => new ApiResult<ReportsResponse>.Failed(0, "network");
+        _gateway.Current!.Close();
+
+        var lockAt = endsAt.AddMilliseconds(-_platform.SkewMs); // endsAt on the device clock
+        await Advance(lockAt - _time.GetUtcNow() - TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(5));
+        Assert.Equal(LockState.Unlocked, _agent.LockState);
+        await Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(LockState.Locked, _agent.LockState);
+
+        var usage = Assert.IsType<UsageBody>(Assert.Single(_store.State.Reports, r => r.Body is UsageBody).Body);
+        Assert.True(usage.Offline);
+        Assert.Equal(endsAt, usage.EndedAt);
+
+        // the network comes back: the usage report goes out
+        _gateway.Refuse = () => null;
+        _api.OnPoll = poll;
+        _api.OnReports = r => new ApiResult<ReportsResponse>.Ok(new ReportsResponse([.. r.Select(e => new ReportResultDto(DeviceJson.Deserialize<ReportPayload>(e.Payload).Seq, "accepted"))]));
+        await Advance(TimeSpan.FromSeconds(30));
+        await Until(() => SentReports().OfType<UsageBody>().Any());
+        Assert.DoesNotContain(_store.State.Reports, r => r.Body is UsageBody);
+    }
+
+    [Fact]
+    public async Task With_no_network_a_pending_lock_change_is_retried_with_backoff_not_in_a_loop()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(1, 1));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+        _gateway.Refuse = () => throw new TimeoutException("unreachable");
+        _api.OnPoll = _ => new ApiResult<PollResponse>.Failed(0, "network");
+        _api.OnReports = _ => new ApiResult<ReportsResponse>.Failed(0, "network");
+        _gateway.Current!.Close();
+
+        await Advance(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(1)); // locks at endsAt: a lock change to tell
+        var before = _api.Bodies<Envelope>("poll").Count();
+        await Advance(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(1));
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LockState.Locked, _agent.LockState);
+        Assert.InRange(_api.Bodies<Envelope>("poll").Count() - before, 3, 15); // backoff: 1, 2, 4, 8, 10, 10 ... s
+    }
+
+    [Fact]
+    public async Task Closing_replaced_never_reconnects_but_keeps_polling()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        _gateway.Current!.Close("replaced");
+
+        await Advance(TimeSpan.FromMinutes(11), TimeSpan.FromSeconds(1));
+
+        Assert.Equal(1, _gateway.Attempts);
+        Assert.NotEmpty(_api.Bodies<Envelope>("poll"));
+        Assert.False(_agent.View.Online);
+    }
+
+    [Fact]
+    public async Task A_socket_revoked_not_confirmed_by_http_keeps_the_credential_and_reconnects()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        var credential = _store.Credential;
+        Push(Unlock(1, 60));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+        _api.OnPoll = _ => PollOk(_gateway.CurrentState()); // the confirming poll succeeds
+
+        _gateway.Current!.Close("revoked");
+        await Until(() => _api.Bodies<Envelope>("poll").Any());
+        await Advance(TimeSpan.FromSeconds(15), TimeSpan.FromMilliseconds(100));
+
+        Assert.Equal(credential, _store.Credential);
+        Assert.NotNull(_store.State.Paired);
+        Assert.True(_gateway.Attempts >= 2);
+        Assert.Empty(_api.Bodies<PairStartRequest>("pair"));
+    }
+
+    [Fact]
+    public async Task A_socket_revoked_confirmed_by_http_wipes_the_credential_and_pairs_again()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(1, 60));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+        _api.OnPoll = _ => new ApiResult<PollResponse>.Auth(DeviceAuthError.Revoked);
+        _api.OnPair = _ => new ApiResult<PairStartResponse>.Ok(new PairStartResponse("pr_9", "WXYZ-2345", _platform.Now.AddMinutes(10), 3000));
+
+        _gateway.Current!.Close("revoked");
+        await Until(() => _api.Bodies<PairStartRequest>("pair").Any());
+
+        Assert.Equal(LockState.Locked, _agent.LockState);
+        Assert.Null(_store.State.Paired);
+        Assert.Null(_store.State.TrustedKeys);
+        Assert.Equal("WXYZ-2345", _agent.View.PairingCode?.Code);
+    }
+
+    [Fact]
+    public async Task Seq_strictly_increases_across_socket_and_http()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(1, 20));
+        await Until(() => Acks().Any());
+        _agent.ReportGameLaunched("g_1");
+        _agent.RequestExtension(30);
+        await Advance(TimeSpan.FromMinutes(11), TimeSpan.FromSeconds(1)); // syncs, a poll, the lock at endsAt
+
+        var seqs = _seqs.ToArray();
+        Assert.True(seqs.Length >= 6, $"only {seqs.Length} messages");
+        Assert.Equal(seqs.OrderBy(s => s), seqs);
+        Assert.Equal(seqs.Length, seqs.Distinct().Count());
+        Assert.Equal(seqs.Max(), _store.State.Seq);
+    }
+
+    [Fact]
+    public async Task A_forged_state_does_not_change_the_lock_and_is_acked_rejected()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+
+        var forged = Unlock(5, 60);
+        _gateway.Current!.Push("state", DeviceJson.Serialize(new PollResponse(
+            EnvelopeDto.From(_platform.Seal(forged, EnvelopeType.State, signWith: DeviceKey.Generate())))));
+        await Until(() => Acks().Any());
+
+        Assert.Equal(LockState.Locked, _agent.LockState);
+        var ack = Assert.Single(Acks());
+        Assert.Equal((0L, "rejected", "bad_signature", "locked"), (ack.CmdSeq, ack.Result, ack.Reason, ack.LockState));
+    }
+
+    [Fact]
+    public async Task An_unlock_already_past_its_end_is_acked_rejected_expired()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(_platform.State(3, "unlock", "unlocked", "ses_1", _platform.Now.AddSeconds(-1), screen: "unlocked", rev: 4));
+        await Until(() => Acks().Any());
+
+        Assert.Equal(LockState.Locked, _agent.LockState);
+        var ack = Assert.Single(Acks());
+        Assert.Equal((3L, "rejected", "expired"), (ack.CmdSeq, ack.Result, ack.Reason));
+    }
+
+    [Fact]
+    public async Task A_hold_unlocks_sends_no_usage_and_refuses_game_reports()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(1, 10, sessionId: null));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+        _agent.ReportGameLaunched("g_1");
+
+        await Advance(TimeSpan.FromMinutes(11), TimeSpan.FromSeconds(1));
+
+        Assert.Equal(LockState.Locked, _agent.LockState);
+        Assert.Empty(SentReports().OfType<UsageBody>());
+        Assert.Empty(SentReports().OfType<GameLaunchedBody>());
+    }
+
+    [Fact]
+    public async Task Game_launched_is_reported_once_per_game_and_session()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(1, 60));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+
+        _agent.ReportGameLaunched("g_1");
+        _agent.ReportGameLaunched("g_1");
+        _agent.ReportGameLaunched("g_2");
+        await Until(() => SentReports().OfType<GameLaunchedBody>().Count() >= 2);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [new GameLaunchedBody("ses_1", "g_1"), new GameLaunchedBody("ses_1", "g_2")],
+            SentReports().OfType<GameLaunchedBody>());
+    }
+
+    [Fact]
+    public async Task The_lock_at_ends_at_is_told_by_a_sync_and_usage_follows()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(1, 2));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+        var syncsBefore = _gateway.Current!.Emitted.Count(e => e.Name == "sync");
+
+        await Advance(TimeSpan.FromMinutes(2) + TimeSpan.FromSeconds(1));
+        await Until(() => _gateway.Current!.Emitted.Count(e => e.Name == "sync") > syncsBefore);
+
+        var sync = _gateway.Current!.Emitted.Last(e => e.Name == "sync");
+        Assert.Equal("locked", DeviceJson.Deserialize<SyncPayload>(DeviceJson.Deserialize<EnvelopeDto>(sync.Body).Payload).LockState);
+        await Until(() => SentReports().OfType<UsageBody>().Any());
+        Assert.False(SentReports().OfType<UsageBody>().Single().Offline);
+    }
+
+    [Fact]
+    public async Task With_the_socket_up_a_poll_is_applied_only_when_its_rev_is_newer()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(1, 60, rev: 10));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+
+        // a poll whose state is older than what the socket delivered (rev 9, locked)
+        _api.OnPoll = _ => PollOk(_platform.State(1, "lock", "locked", rev: 9));
+        await Advance(TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        await Until(() => _api.Bodies<Envelope>("poll").Any());
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        Assert.Equal(LockState.Unlocked, _agent.LockState);
+    }
+
+    [Fact]
+    public async Task A_dropped_socket_reconnects_and_says_hello_again()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        _gateway.Current!.Close();
+
+        await Advance(TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(50));
+        await Until(() => _gateway.Connections.Count == 2 && _gateway.Connections[1].Emitted.Any());
+
+        Assert.Equal("hello", _gateway.Connections[1].Emitted.First().Name);
+    }
+}

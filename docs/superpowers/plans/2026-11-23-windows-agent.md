@@ -207,11 +207,11 @@ PKBX-windows-agent/
 
 **Files:** `LauncherView.xaml`, `GameJob.cs`, `Agent.Core/Games/GameCatalog.cs`; tests del catálogo.
 
-- [ ] `GameCatalog`: leer `games.json`; visibles = `games.items` ∩ catálogo; entradas inválidas se ignoran con log.
-- [ ] Lanzar: ejecutable dentro de un Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) o URI con `UseShellExecute`; avisar `LaunchedGame` al servicio.
-- [ ] Al pasar a bloqueado: cubrir pantallas **primero**; después `CloseMainWindow` a los procesos del Job, 5 s, terminar el Job; `closeOnLock` del catálogo solo en la sesión del jugador.
-- [ ] Tests: intersección del catálogo, entradas inválidas, juego sin `launch`.
-- [ ] Commit.
+- [x] `GameCatalog`: leer `games.json`; visibles = `games.items` ∩ catálogo; entradas inválidas se ignoran con log.
+- [x] Lanzar: ejecutable dentro de un Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) o URI con `UseShellExecute`; avisar `LaunchedGame` al servicio.
+- [x] Al pasar a bloqueado: cubrir pantallas **primero**; después `CloseMainWindow` a los procesos del Job, 5 s, terminar el Job; `closeOnLock` del catálogo solo en la sesión del jugador.
+- [x] Tests: intersección del catálogo, entradas inválidas, juego sin `launch`.
+- [x] Commit.
 
 ### Task 15: Aceptación
 

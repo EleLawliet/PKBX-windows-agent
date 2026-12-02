@@ -15,6 +15,8 @@ public sealed class AgentOptions
 
     public string? StatePath { get; set; }
 
+    public string? CatalogPath { get; set; }
+
     /// <summary>What the lock-screen QR encodes; <c>{baseUrl}</c> and <c>{token}</c> are filled in.</summary>
     public string CheckInUrl { get; set; } = "{baseUrl}/checkin/{token}";
 
@@ -51,13 +53,16 @@ public sealed class AgentWorker(AgentOptions options, ILogger<AgentWorker> log, 
                 agent.ReportTamper(TamperSignal.KioskRemoved, (long)gap.TotalMilliseconds);
             });
 
+        var catalog = new CatalogFile(options.CatalogPath ?? GameCatalog.DefaultPath, log);
+        UiState Ui(AgentView view) => UiStateBuilder.Build(view, games: catalog.Current.ItemFor, qrUrl: options.QrUrl);
+
         string? shownCode = null;
         agent.Changed += view =>
         {
             if (view.PairingCode?.Code is { } code && code != shownCode)
                 log.LogInformation("Pairing code {Code} (valid until {ExpiresAt:o})", code, view.PairingCode.ExpiresAt);
             shownCode = view.PairingCode?.Code;
-            pipe.Publish(UiStateBuilder.Build(view, qrUrl: options.QrUrl));
+            pipe.Publish(Ui(view));
         };
         pipe.MessageReceived += message =>
         {
@@ -71,7 +76,7 @@ public sealed class AgentWorker(AgentOptions options, ILogger<AgentWorker> log, 
         };
         pipe.ClientsChanged += n => log.LogInformation("Shell connections: {Count}", n);
 
-        pipe.Publish(UiStateBuilder.Build(agent.View, qrUrl: options.QrUrl));
+        pipe.Publish(Ui(agent.View));
         pipe.Start();
         watchdog.Start();
         try
@@ -92,5 +97,34 @@ public sealed class AgentWorker(AgentOptions options, ILogger<AgentWorker> log, 
             return new PipeServer(PipeServer.DefaultName);
         }
         return ShellPipeServer.Create(ShellPipeServer.ResolveAccount(options.KioskAccount), log);
+    }
+}
+
+/// <summary><c>games.json</c>, read again whenever its write time changes (checked at each publish).</summary>
+internal sealed class CatalogFile(string path, ILogger log)
+{
+    private DateTime _stamp = DateTime.MinValue;
+    private GameCatalog _catalog = GameCatalog.Empty;
+
+    private readonly Lock _gate = new();
+
+    public GameCatalog Current
+    {
+        get
+        {
+            lock (_gate) return Refresh();
+        }
+    }
+
+    private GameCatalog Refresh()
+    {
+        var stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+        if (stamp != _stamp)
+        {
+            _catalog = GameCatalog.Load(path, log);
+            _stamp = stamp;
+            log.LogInformation("Game catalog: {Count} games", _catalog.Count);
+        }
+        return _catalog;
     }
 }

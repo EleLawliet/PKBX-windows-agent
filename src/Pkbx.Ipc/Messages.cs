@@ -50,7 +50,18 @@ public sealed record BrandInfo(
 /// <summary>The QR to draw: <see cref="Url"/> when the service has a check-in URL template, else the bare token.</summary>
 public sealed record QrInfo(string Token, DateTimeOffset ExpiresAt, string? Url = null);
 
-public sealed record GameItem(string Id, string Name);
+/// <summary>
+/// A game the launcher shows, with how to start it from the arena's catalog (<c>games.json</c>, which
+/// only the service can read): an absolute executable path or a store URI, and for store games the
+/// executables to close on lock.
+/// </summary>
+public sealed record GameItem(
+    string Id,
+    string Name,
+    string? Launch = null,
+    string? Args = null,
+    string? WorkingDir = null,
+    IReadOnlyList<string>? CloseOnLock = null);
 
 // ---------------------------------------------------------------- shell → service
 

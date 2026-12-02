@@ -21,6 +21,9 @@ internal sealed class ShellController : IDisposable
     private readonly DispatcherTimer _tick;
     private readonly List<LockWindow> _locks = [];
     private readonly OverlayWindow _overlay = new();
+    private readonly LauncherWindow _launcher = new();
+    private readonly GameJob _games = new();
+    private bool _wasLocked = true;
     private UiState _state = Starting;
     private Look _look = Look.From(null);
     private DateTime? _overlayShownAt;
@@ -40,6 +43,12 @@ internal sealed class ShellController : IDisposable
     public void Start()
     {
         _pipe.StateReceived += state => _ui.BeginInvoke(() => Apply(state));
+        _launcher.GamePicked += game =>
+        {
+            if (_games.Launch(game)) _ = _pipe.SendAsync(new LaunchedGame(game.Id), CancellationToken.None);
+        };
+        _launcher.ExtendPicked += minutes => _ = _pipe.SendAsync(new ExtendRequest(minutes), CancellationToken.None);
+        _launcher.StopPicked += () => _ = _pipe.SendAsync(new StopRequest(), CancellationToken.None);
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
         RebuildLocks();
         Render();
@@ -68,11 +77,22 @@ internal sealed class ShellController : IDisposable
             ? _state with { Mode = "locked", Locked = true, Title = "Tiempo terminado", Body = null, Qr = null }
             : _state;
 
+        // cover the screens first; only then close the games: the lock never waits for a game
         foreach (var w in _locks)
         {
             if (locked) w.Show(shown, _look);
             else if (w.IsVisible) w.Hide();
         }
+        if (locked)
+        {
+            if (_launcher.IsVisible) _launcher.Hide();
+            if (!_wasLocked) _ = _games.CloseAllAsync();
+        }
+        else
+        {
+            _launcher.Show(shown, _look);
+        }
+        _wasLocked = locked;
         UpdateOverlay(locked);
         Rendered?.Invoke(shown, locked);
     }
@@ -130,5 +150,7 @@ internal sealed class ShellController : IDisposable
         SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         foreach (var w in _locks) w.Retire();
         _overlay.Retire();
+        _launcher.Retire();
+        _games.Dispose();
     }
 }

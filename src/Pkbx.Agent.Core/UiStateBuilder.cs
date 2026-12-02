@@ -25,7 +25,8 @@ public static class UiStateBuilder
         ["update_required.body"] = "Llama al personal para actualizar esta estación",
     };
 
-    public static UiState Build(AgentView view, Func<Game, bool>? showGame = null, Func<string, string>? qrUrl = null)
+    /// <param name="games">How this PC starts an offered game (the catalog); null hides it. Omitted: every game, without launch details.</param>
+    public static UiState Build(AgentView view, Func<Game, GameItem?>? games = null, Func<string, string>? qrUrl = null)
     {
         var locked = view.LockState == LockState.Locked;
         var mode = ModeOf(view, locked);
@@ -47,7 +48,7 @@ public static class UiStateBuilder
             SessionId: unlockedSession,
             EndsAt: locked ? null : view.EndsAt,
             OffsetMs: view.OffsetMs,
-            Games: [.. view.Games.Where(g => showGame?.Invoke(g) ?? true).Select(g => new GameItem(g.Id, g.Name))],
+            Games: [.. view.Games.Select(g => games is null ? new GameItem(g.Id, g.Name) : games(g)).OfType<GameItem>()],
             ExtendOptions: unlockedSession is not null && view.ExtendOffer is { } offer && offer.SessionId == unlockedSession
                 ? [.. offer.Options]
                 : [],

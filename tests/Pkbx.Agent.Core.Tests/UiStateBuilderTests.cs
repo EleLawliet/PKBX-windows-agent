@@ -109,14 +109,14 @@ public class UiStateBuilderTests
     }
 
     [Fact]
-    public void Only_games_the_filter_allows_are_shown()
+    public void Only_games_the_catalog_can_start_are_shown_with_how_to_start_them()
     {
         var view = View(AgentMode.Unlocked, LockState.Unlocked) with
         {
             Games = [new Game("g_1", "A"), new Game("g_2", "B")],
         };
-        var ui = UiStateBuilder.Build(view, g => g.Id == "g_2");
-        Assert.Equal([new GameItem("g_2", "B")], ui.Games);
+        var ui = UiStateBuilder.Build(view, games: g => g.Id == "g_2" ? new GameItem(g.Id, g.Name, "steam://rungameid/2") : null);
+        Assert.Equal([new GameItem("g_2", "B", "steam://rungameid/2")], ui.Games);
     }
 
     [Fact]

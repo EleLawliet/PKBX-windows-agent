@@ -67,6 +67,7 @@ public sealed class StationStateMachine : IDisposable
     private readonly TimeProvider _time;
     private readonly ISessionStore _store;
     private readonly Action<StationEvent> _onEvent;
+    private readonly Action<Exception>? _onStoreError;
     private readonly IReadOnlyList<int> _warnAtMinutes;
     private readonly Lock _gate = new();
     private readonly List<ITimer> _timers = [];
@@ -78,8 +79,10 @@ public sealed class StationStateMachine : IDisposable
         TimeProvider time,
         ISessionStore store,
         Action<StationEvent> onEvent,
-        IReadOnlyList<int>? warnAtMinutes = null)
+        IReadOnlyList<int>? warnAtMinutes = null,
+        Action<Exception>? onStoreError = null)
     {
+        _onStoreError = onStoreError;
         _clock = clock;
         _time = time;
         _store = store;
@@ -107,7 +110,7 @@ public sealed class StationStateMachine : IDisposable
             }
             else
             {
-                _store.Save(null);
+                Persist(null);
                 events.Add(new StationEvent.Locked(LockReason.Boot, saved?.SessionId, UsageOf(saved)));
             }
         }
@@ -143,7 +146,7 @@ public sealed class StationStateMachine : IDisposable
             else if (_running.EndsAt != endsAt)
             {
                 _running = _running with { EndsAt = endsAt!.Value };
-                _store.Save(_running);
+                Persist(_running);
                 ArmTimers();
                 events.Add(new StationEvent.Extended(_running.SessionId, _running.EndsAt));
             }
@@ -163,7 +166,7 @@ public sealed class StationStateMachine : IDisposable
         lock (_gate)
         {
             if (_running is not null) Close(reason, events);
-            else _store.Save(null);
+            else Persist(null);
         }
         Raise(events);
     }
@@ -176,7 +179,7 @@ public sealed class StationStateMachine : IDisposable
     private void Open(RunningSession session, List<StationEvent> events)
     {
         _running = session;
-        _store.Save(session);
+        Persist(session);
         ArmTimers();
         events.Add(new StationEvent.Unlocked(session.SessionId, session.EndsAt));
     }
@@ -186,7 +189,7 @@ public sealed class StationStateMachine : IDisposable
         var closed = _running;
         _running = null;
         ClearTimers();
-        _store.Save(null);
+        Persist(null);
         events.Add(new StationEvent.Locked(reason, closed?.SessionId, UsageOf(closed)));
     }
 
@@ -244,6 +247,22 @@ public sealed class StationStateMachine : IDisposable
         _generation++;
         foreach (var t in _timers) t.Dispose();
         _timers.Clear();
+    }
+
+    /// <summary>
+    /// Saves the running session, best effort: a full or locked disk must never stop a lock, an
+    /// unlock or the end timer. Memory stays the truth; the failure goes to the caller's log.
+    /// </summary>
+    private void Persist(RunningSession? session)
+    {
+        try
+        {
+            _store.Save(session);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            _onStoreError?.Invoke(e);
+        }
     }
 
     private void Raise(List<StationEvent> events)

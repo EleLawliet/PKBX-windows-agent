@@ -107,6 +107,91 @@ public sealed class PipeTests : IAsyncDisposable
     }
 }
 
+public sealed class PipeTrustTests : IAsyncDisposable
+{
+    private readonly string _name = "pkbx-test-" + Guid.NewGuid().ToString("N");
+    private readonly PipeServer _server;
+
+    public PipeTrustTests()
+    {
+        _server = new PipeServer(_name);
+        _server.Publish(new UiState("unlocked", false, null, null, null, null, null, null, "ses_x",
+            DateTimeOffset.UtcNow.AddHours(10), 0, [], [], false, true));
+        _server.Start();
+    }
+
+    public async ValueTask DisposeAsync() => await _server.DisposeAsync();
+
+    [Fact]
+    public async Task A_server_the_client_does_not_trust_is_never_listened_to()
+    {
+        var received = 0;
+        var checkedServer = 0;
+        await using var client = new PipeClient(_name, retryDelay: TimeSpan.FromMilliseconds(50),
+            trustServer: _ => { Interlocked.Increment(ref checkedServer); return false; });
+        client.StateReceived += _ => Interlocked.Increment(ref received);
+        client.Start();
+
+        var deadline = Environment.TickCount64 + 3_000;
+        while (Volatile.Read(ref checkedServer) < 3 && Environment.TickCount64 < deadline) await Task.Delay(20, TestContext.Current.CancellationToken);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        Assert.True(checkedServer >= 3, "the client keeps checking (and refusing) the server");
+        Assert.Equal(0, received);
+        Assert.False(client.IsConnected);
+        Assert.False(await client.SendAsync(new StopRequest(), TestContext.Current.CancellationToken));
+    }
+
+    // what the shell asks for (ServiceIdentity) and the service grants the kiosk account (ShellPipeServer.KioskRights)
+    private const System.IO.Pipes.PipeAccessRights KioskRights = System.IO.Pipes.PipeAccessRights.ReadData
+        | System.IO.Pipes.PipeAccessRights.WriteData | System.IO.Pipes.PipeAccessRights.ReadAttributes
+        | System.IO.Pipes.PipeAccessRights.ReadPermissions | System.IO.Pipes.PipeAccessRights.Synchronize;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public async Task With_only_the_kiosk_rights_the_client_talks_both_ways_and_checks_the_pipe_owner(bool ownerIsMe)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var expected = ownerIsMe ? me : new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid, null);
+        var received = new TaskCompletionSource<UiState>();
+        var heard = new TaskCompletionSource<IpcMessage>();
+        _server.MessageReceived += m => { if (m is StopRequest) heard.TrySetResult(m); };
+
+        await using var client = new PipeClient(_name, retryDelay: TimeSpan.FromMilliseconds(50),
+            trustServer: pipe => System.IO.Pipes.PipesAclExtensions.GetAccessControl(pipe)
+                .GetOwner(typeof(System.Security.Principal.SecurityIdentifier)) == expected,
+            createPipe: n => new System.IO.Pipes.NamedPipeClientStream(".", n, KioskRights, System.IO.Pipes.PipeOptions.Asynchronous,
+                System.Security.Principal.TokenImpersonationLevel.Identification, HandleInheritability.None));
+        client.StateReceived += s => received.TrySetResult(s);
+        client.Start();
+
+        if (ownerIsMe)
+        {
+            Assert.Equal("ses_x", (await received.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).SessionId);
+            Assert.True(await client.SendAsync(new StopRequest(), TestContext.Current.CancellationToken));
+            await heard.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await Task.Delay(500, TestContext.Current.CancellationToken); // a pipe owned by a user is not the service
+            Assert.False(received.Task.IsCompleted);
+        }
+    }
+
+    [Fact]
+    public async Task A_trusted_server_is_listened_to()
+    {
+        var received = new TaskCompletionSource<UiState>();
+        await using var client = new PipeClient(_name, trustServer: _ => true);
+        client.StateReceived += s => received.TrySetResult(s);
+        client.Start();
+        Assert.Equal("ses_x", (await received.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).SessionId);
+    }
+}
+
 public class HeartbeatWatchdogTests
 {
     private readonly FakeTimeProvider _time = new();

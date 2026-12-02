@@ -298,4 +298,32 @@ public class StationStateMachineTests
         Assert.Equal(ApplyResult.Applied, m.Apply(cmd));
         Assert.Empty(_events);
     }
+
+    private sealed class FailingStore : ISessionStore
+    {
+        public RunningSession? Load() => null;
+        public void Save(RunningSession? session) => throw new IOException("disk full");
+    }
+
+    [Fact]
+    public void A_store_that_cannot_save_never_stops_a_lock_an_unlock_or_the_end_timer()
+    {
+        var errors = new List<Exception>();
+        var m = new StationStateMachine(_clock, _time, new FailingStore(), e => _events.Add(e), onStoreError: errors.Add);
+        m.Boot();
+
+        Assert.Equal(ApplyResult.Applied, m.Apply(Unlock(10)));
+        Assert.Equal(LockState.Unlocked, m.LockState);
+        Assert.Contains(_events, e => e is StationEvent.Unlocked);
+
+        Advance(10); // the end timer was armed despite the failed save
+        Assert.Equal(LockState.Locked, m.LockState);
+        Assert.Contains(_events, e => e is StationEvent.Locked { Reason: LockReason.EndTime });
+
+        m.Apply(Unlock(10, seq: 2));
+        m.Apply(LockCmd); // a staff lock still locks and is told
+        Assert.Equal(LockState.Locked, m.LockState);
+        Assert.Equal(2, _events.Count(e => e is StationEvent.Locked { Reason: LockReason.Server }) + _events.Count(e => e is StationEvent.Locked { Reason: LockReason.EndTime }));
+        Assert.NotEmpty(errors);
+    }
 }

@@ -22,6 +22,9 @@ public sealed class StationAgent : IAsyncDisposable
     private const int MaxReportsPerBatch = 50;
     private const long DefaultPollMs = 600_000;
 
+    /// <summary>How far <c>seq</c> jumps after <c>stale_seq</c>; see <see cref="RecoverFromStaleSeq"/>.</summary>
+    public const long StaleSeqJump = 100_000;
+
     [ThreadStatic] private static bool t_commanded;
 
     private readonly IDeviceApi _api;
@@ -80,7 +83,8 @@ public sealed class StationAgent : IAsyncDisposable
         _seq = new SeqCounter(store);
         _trust = new KeysetTrust(Ed25519Verifier.Instance, s.TrustedKeys, s.KeysetEtag);
         _verifier = new StateVerifier(Ed25519Verifier.Instance, s.LastAppliedRev, s.LastAppliedCmdSeq);
-        _machine = new StationStateMachine(_clock, time, store, OnStationEvent);
+        _machine = new StationStateMachine(_clock, time, store, OnStationEvent,
+            onStoreError: e => _log.LogError(e, "Saving the running session failed; carrying on from memory"));
         _strings = s.Strings.ToModel();
         _brand = s.Brand.ToModel();
         _games = s.Games.ToModel();
@@ -91,6 +95,9 @@ public sealed class StationAgent : IAsyncDisposable
     public event Action<AgentView>? Changed;
 
     public AgentView View => Volatile.Read(ref _view);
+
+    /// <summary>serverNow − deviceNow right now (the view's copy is from its last change).</summary>
+    public long OffsetMs => _clock.OffsetMs;
     public LockState LockState => _machine.LockState;
 
     /// <summary>
@@ -252,7 +259,16 @@ public sealed class StationAgent : IAsyncDisposable
     private void Buffer(ReportBody body, DateTimeOffset? occurredAt = null)
     {
         var report = new BufferedReport(occurredAt ?? _clock.Now, body);
-        _store.Update(s => s with { Reports = [.. s.Reports, report] });
+        try
+        {
+            _store.Update(s => s with { Reports = [.. s.Reports, report] });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // never let a full disk stop a lock (this runs on the end timer too); the report is lost
+            _log.LogError(e, "Could not buffer the {Kind} report", body.GetType().Name);
+            return;
+        }
         _flushSignal.Set();
     }
 
@@ -385,18 +401,25 @@ public sealed class StationAgent : IAsyncDisposable
         if (candidate is not null) _trust.Commit(candidate);
         _verifier.MarkApplied(r);
         var gatewayChanged = r.GatewayUrl != _store.State.GatewayUrl;
-        _store.Update(s => s with
+        try
         {
-            GatewayUrl = r.GatewayUrl,
-            OffsetMs = _clock.OffsetMs,
-            LastAppliedRev = _verifier.LastAppliedRev,
-            LastAppliedCmdSeq = _verifier.LastAppliedCmdSeq,
-            TrustedKeys = candidate?.Keys ?? s.TrustedKeys,
-            KeysetEtag = candidate is null ? s.KeysetEtag : candidate.Etag,
-            Strings = r.Strings?.ToDto() ?? s.Strings,
-            Brand = r.Brand?.ToDto() ?? s.Brand,
-            Games = r.Games?.ToDto() ?? s.Games,
-        });
+            _store.Update(s => s with
+            {
+                GatewayUrl = r.GatewayUrl,
+                OffsetMs = _clock.OffsetMs,
+                LastAppliedRev = _verifier.LastAppliedRev,
+                LastAppliedCmdSeq = _verifier.LastAppliedCmdSeq,
+                TrustedKeys = candidate?.Keys ?? s.TrustedKeys,
+                KeysetEtag = candidate is null ? s.KeysetEtag : candidate.Etag,
+                Strings = r.Strings?.ToDto() ?? s.Strings,
+                Brand = r.Brand?.ToDto() ?? s.Brand,
+                Games = r.Games?.ToDto() ?? s.Games,
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log.LogError(e, "Saving the applied state failed; carrying on from memory");
+        }
 
         _last = r;
         _seeStaff = false;
@@ -454,13 +477,32 @@ public sealed class StationAgent : IAsyncDisposable
         catch (Exception e) when (e is TimeoutException or GatewayClosedException or JsonException)
         {
             _log.LogWarning("Socket {Event} failed: {Error}", name, e.Message);
+            if (e is TimeoutException)
+            {
+                // no answer: treat the path as dead (half-open) and let the socket loop reconnect
+                _log.LogWarning("Dropping the gateway connection after an unanswered {Event}", name);
+                _ = socket.DisposeAsync().AsTask();
+            }
             return null;
         }
+    }
+
+    /// <summary>
+    /// The server has seen a higher <c>seq</c> than ours: <c>state.json</c> went back in time (a
+    /// restored disk image, Deep Freeze, a backup). Climbing one by one would take hours with the
+    /// station offline, so jump far ahead in one step; <c>seq</c> only has to keep increasing.
+    /// </summary>
+    private void RecoverFromStaleSeq(string via)
+    {
+        var from = _store.State.Seq;
+        _seq.AtLeast(from + StaleSeqJump);
+        _log.LogWarning("stale_seq from the server ({Via}): seq {From} was behind; jumped to {To}", via, from, _store.State.Seq);
     }
 
     private void HandleSocketError(string? error)
     {
         _log.LogWarning("Gateway answered ok:false {Error}", error);
+        if (error == "stale_seq") RecoverFromStaleSeq("socket");
         if (error == "unauthorized") LockSeeStaff();
     }
 
@@ -507,6 +549,15 @@ public sealed class StationAgent : IAsyncDisposable
             }
             var http = await _api.ReportsAsync(_credential, Seal(), ct).ConfigureAwait(false);
             if (http is ApiResult<ReportsResponse>.Ok ok) LogReportResults(ok.Value.Results);
+            if (http is ApiResult<ReportsResponse>.Failed { Status: >= 400 and < 500 and not 408 } refused)
+            {
+                // the server will never take this batch (malformed, validation, too large): retrying it
+                // forever would block every later usage/stop/extension report, so drop it and say so
+                _log.LogError("Server refused {Count} reports ({Status} {Error}); dropping them: {Kinds}",
+                    pending.Count, refused.Status, refused.Error, string.Join(", ", pending.Select(p => p.Body.GetType().Name)));
+                _httpOk = true;
+                return true;
+            }
             return Note(http);
         }, ct).ConfigureAwait(false);
 
@@ -516,6 +567,7 @@ public sealed class StationAgent : IAsyncDisposable
 
     private void LogReportResults(IReadOnlyList<ReportResultDto>? results)
     {
+        if ((results ?? []).Any(r => r.Status == "stale_seq" || r.Reason == "stale_seq")) RecoverFromStaleSeq("report");
         foreach (var r in results ?? [])
             if (r.Status != "accepted")
                 _log.LogWarning("Report seq {Seq}: {Status} {Reason}", r.Seq, r.Status, r.Reason);
@@ -536,7 +588,7 @@ public sealed class StationAgent : IAsyncDisposable
                 return false;
             case ApiResult<T>.StaleSeq:
                 _httpOk = true;
-                _log.LogWarning("Server answered stale_seq (seq {Seq})", _store.State.Seq);
+                RecoverFromStaleSeq("http");
                 return false;
             default:
                 _httpOk = false;

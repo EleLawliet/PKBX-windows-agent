@@ -136,4 +136,27 @@ public sealed class GatewayConnectionTests : IAsyncLifetime
         await _server.ClientClosed.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
         Assert.True(conn.Closed.IsCompleted);
     }
+
+    [Fact]
+    public async Task A_server_that_stops_pinging_is_dropped_after_ping_interval_plus_timeout()
+    {
+        _server.OpenPacket = """0{"sid":"eio1","upgrades":[],"pingInterval":200,"pingTimeout":200,"maxPayload":65536}""";
+        await using var conn = await Connect();
+
+        var closed = await conn.Closed.WaitAsync(TimeSpan.FromSeconds(3), Ct); // a half-open path: no ping, no RST
+        Assert.Contains("ping", closed.Detail);
+    }
+
+    [Fact]
+    public async Task Regular_pings_keep_the_connection_alive()
+    {
+        _server.OpenPacket = """0{"sid":"eio1","upgrades":[],"pingInterval":200,"pingTimeout":200,"maxPayload":65536}""";
+        await using var conn = await Connect();
+        for (var i = 0; i < 10; i++)
+        {
+            await _server.SendAsync("2");
+            await Task.Delay(100, Ct);
+        }
+        Assert.False(conn.Closed.IsCompleted);
+    }
 }

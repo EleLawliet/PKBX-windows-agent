@@ -54,7 +54,9 @@ public sealed class AgentWorker(AgentOptions options, ILogger<AgentWorker> log, 
             });
 
         var catalog = new CatalogFile(options.CatalogPath ?? GameCatalog.DefaultPath, log);
-        UiState Ui(AgentView view) => UiStateBuilder.Build(view, games: catalog.Current.ItemFor, qrUrl: options.QrUrl);
+        // always the current offset: the shell reads the wall clock once, when a state arrives
+        UiState Ui(AgentView view) =>
+            UiStateBuilder.Build(view with { OffsetMs = agent.OffsetMs }, games: catalog.Current.ItemFor, qrUrl: options.QrUrl);
 
         string? shownCode = null;
         agent.Changed += view =>
@@ -72,9 +74,14 @@ public sealed class AgentWorker(AgentOptions options, ILogger<AgentWorker> log, 
                 case LaunchedGame g: agent.ReportGameLaunched(g.GameId); break;
                 case ExtendRequest e: agent.RequestExtension(e.Minutes); break;
                 case StopRequest: agent.RequestStop(); break;
+                case UiStateRequest: pipe.Publish(Ui(agent.View)); break;
             }
         };
-        pipe.ClientsChanged += n => log.LogInformation("Shell connections: {Count}", n);
+        pipe.ClientsChanged += n =>
+        {
+            log.LogInformation("Shell connections: {Count}", n);
+            if (n > 0) pipe.Publish(Ui(agent.View)); // never leave a new shell on a cached state with an old offset
+        };
 
         pipe.Publish(Ui(agent.View));
         pipe.Start();

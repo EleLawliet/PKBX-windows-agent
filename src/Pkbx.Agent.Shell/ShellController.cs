@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Pkbx.Agent.Shell.Rules;
@@ -27,6 +28,7 @@ internal sealed class ShellController : IDisposable
     private UiState _state = Starting;
     private Look _look = Look.From(null);
     private DateTime? _overlayShownAt;
+    private Countdown? _countdown;
 
     public ShellController(PipeClient pipe, Dispatcher ui)
     {
@@ -59,16 +61,19 @@ internal sealed class ShellController : IDisposable
     {
         if (state.SessionId != _state.SessionId || state.EndsAt != _state.EndsAt) _overlayShownAt = null;
         _state = state;
+        // read the wall clock once, now, with the service's fresh offset; then count on the monotonic clock
+        _countdown = state.EndsAt is { } endsAt
+            ? Countdown.Start(endsAt, state.OffsetMs, DateTimeOffset.UtcNow, Stopwatch.GetTimestamp(), Stopwatch.Frequency)
+            : null;
         _look = Look.From(state.Brand);
         Render();
     }
 
     /// <summary>Locked by the service, or locally because <c>endsAt</c> passed (the service may be down).</summary>
     private bool LockedNow =>
-        _state.Locked || _state.EndsAt is not { } endsAt || Remaining(endsAt) <= TimeSpan.Zero;
+        _state.Locked || _countdown is null || Remaining() <= TimeSpan.Zero;
 
-    private TimeSpan Remaining(DateTimeOffset endsAt) =>
-        endsAt - DateTimeOffset.UtcNow.AddMilliseconds(_state.OffsetMs);
+    private TimeSpan Remaining() => _countdown?.Remaining(Stopwatch.GetTimestamp()) ?? TimeSpan.Zero;
 
     private void Render()
     {
@@ -112,13 +117,13 @@ internal sealed class ShellController : IDisposable
 
     private void UpdateOverlay(bool locked)
     {
-        if (locked || _state.EndsAt is not { } endsAt)
+        if (locked || _countdown is null)
         {
             _overlay.Update(OverlayLook.Hidden, TimeSpan.Zero, "", _look);
             _overlayShownAt = null;
             return;
         }
-        var remaining = Remaining(endsAt);
+        var remaining = Remaining();
         if (remaining > OverlayPolicy.Window)
         {
             _overlay.Update(OverlayLook.Hidden, remaining, "", _look);

@@ -37,6 +37,9 @@ public sealed class FakeGatewayServer : IAsyncDisposable
     public Func<string, string?> Refuse { get; set; } = _ => null;
 
     public bool AnswerOpen { get; set; } = true;
+
+    /// <summary>The Engine.IO open packet sent first (pingInterval/pingTimeout drive the client's liveness check).</summary>
+    public string OpenPacket { get; set; } = """0{"sid":"eio1","upgrades":[],"pingInterval":10000,"pingTimeout":5000,"maxPayload":65536}""";
     public bool AnswerConnect { get; set; } = true;
 
     /// <summary>(event name, body) → ack body to send, or null to leave it unanswered.</summary>
@@ -81,7 +84,7 @@ public sealed class FakeGatewayServer : IAsyncDisposable
         using var socket = await ctx.WebSockets.AcceptWebSocketAsync();
         _socket = socket;
         if (AnswerOpen)
-            await SendCoreAsync(socket, """0{"sid":"eio1","upgrades":[],"pingInterval":10000,"pingTimeout":5000,"maxPayload":65536}""");
+            await SendCoreAsync(socket, OpenPacket);
 
         var buffer = new byte[64 * 1024];
         try

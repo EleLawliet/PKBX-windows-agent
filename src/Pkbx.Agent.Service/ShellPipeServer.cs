@@ -35,14 +35,20 @@ public static class ShellPipeServer
         });
     }
 
+    /// <summary>What the shell may do on the pipe; the shell asks for exactly these when it connects.</summary>
+    public const PipeAccessRights KioskRights = PipeAccessRights.ReadData | PipeAccessRights.WriteData
+        | PipeAccessRights.ReadAttributes | PipeAccessRights.ReadPermissions | PipeAccessRights.Synchronize;
+
     public static PipeSecurity Security(SecurityIdentifier kioskAccount)
     {
+        var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         var security = new PipeSecurity();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-            PipeAccessRights.FullControl, AccessControlType.Allow));
-        security.AddAccessRule(new PipeAccessRule(kioskAccount,
-            PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize, AccessControlType.Allow));
+        // owned by SYSTEM: the shell refuses any pipe that is not, and the kiosk user cannot create one that is
+        security.SetOwner(system);
+        security.AddAccessRule(new PipeAccessRule(system, PipeAccessRights.FullControl, AccessControlType.Allow));
+        // no ReadWrite: it includes CreateNewInstance, which would let a kiosk process add its own server instances
+        security.AddAccessRule(new PipeAccessRule(kioskAccount, KioskRights, AccessControlType.Allow));
         return security;
     }
 

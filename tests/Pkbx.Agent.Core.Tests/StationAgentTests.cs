@@ -388,4 +388,93 @@ public sealed class StationAgentTests : IAsyncDisposable
 
         Assert.Equal("hello", _gateway.Connections[1].Emitted.First().Name);
     }
+
+    [Fact]
+    public async Task An_emit_that_times_out_drops_the_socket_and_reconnects()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        var log = _gateway.Override;
+        _gateway.Override = (name, body) => name == "ack" ? throw new TimeoutException("no ack") : log(name, body);
+
+        Push(Unlock(1, 60));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+        await Advance(TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(50));
+
+        await Until(() => _gateway.Connections.Count >= 2 && _gateway.Connections[^1].Emitted.Any(e => e.Name == "hello"));
+        Assert.True(_gateway.Connections[0].IsClosed);
+        Assert.Single(_api.Bodies<Envelope>("ack")); // the ack still went out, over HTTP
+    }
+
+    [Fact]
+    public async Task A_batch_the_server_refuses_as_malformed_is_dropped_and_does_not_block_the_queue()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(1, 60));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+
+        var log = _gateway.Override;
+        _gateway.Override = (name, body) => name == "report" ? """{"ok":false,"error":"malformed"}""" : log(name, body);
+        var refusedOnce = false;
+        var accepted = _api.OnReports;
+        _api.OnReports = r =>
+        {
+            if (refusedOnce) return accepted(r);
+            refusedOnce = true;
+            return new ApiResult<ReportsResponse>.Failed(400, "malformed");
+        };
+
+        _agent.ReportGameLaunched("g_bad");
+        await Until(() => refusedOnce && _store.State.Reports.Count == 0);
+        _agent.RequestExtension(30);
+        await Advance(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100));
+
+        await Until(() => _api.Bodies<IReadOnlyList<Envelope>>("reports").Count() >= 2);
+        Assert.Empty(_store.State.Reports);
+    }
+
+    [Fact]
+    public async Task After_stale_seq_the_counter_jumps_ahead_instead_of_climbing_one_by_one()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        var poll = _api.OnPoll;
+        var stale = true;
+        _api.OnPoll = e =>
+        {
+            if (!stale) return poll(e);
+            stale = false;
+            return new ApiResult<PollResponse>.StaleSeq(); // e.g. state.json restored from a frozen disk image
+        };
+        var before = _store.State.Seq;
+
+        await Advance(TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        await Until(() => !stale);
+        await Advance(TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        await Until(() => _api.Bodies<Envelope>("poll").Count() >= 2);
+
+        Assert.True(_store.State.Seq >= before + StationAgent.StaleSeqJump, $"seq {_store.State.Seq} from {before}");
+    }
+
+    [Fact]
+    public async Task A_socket_stale_seq_also_jumps_ahead()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        var log = _gateway.Override;
+        var stale = true;
+        _gateway.Override = (name, body) =>
+        {
+            if (name == "ack" && stale) { stale = false; return """{"ok":false,"error":"stale_seq"}"""; }
+            return log(name, body);
+        };
+        var before = _store.State.Seq;
+
+        Push(Unlock(1, 60));
+        await Until(() => !stale);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+
+        Assert.True(_store.State.Seq >= before + StationAgent.StaleSeqJump);
+    }
 }

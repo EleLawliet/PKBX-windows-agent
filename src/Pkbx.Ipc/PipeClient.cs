@@ -5,8 +5,17 @@ namespace Pkbx.Ipc;
 /// <summary>
 /// The shell's end of the pipe: connects (and reconnects, forever) to the service, raises every
 /// <see cref="UiState"/> it receives, and sends a <see cref="Heartbeat"/> every 2 s while connected.
+/// <paramref name="trustServer"/> vets the server right after connecting (the shell requires the pipe
+/// to be owned by SYSTEM, so a process of the kiosk user cannot pose as the service); an untrusted
+/// server is dropped without reading a byte from it. <paramref name="createPipe"/> lets the shell ask
+/// for only the access rights the pipe's ACL grants it.
 /// </summary>
-public sealed class PipeClient(string name, TimeSpan? retryDelay = null, TimeSpan? heartbeatEvery = null) : IAsyncDisposable
+public sealed class PipeClient(
+    string name,
+    TimeSpan? retryDelay = null,
+    TimeSpan? heartbeatEvery = null,
+    Func<NamedPipeClientStream, bool>? trustServer = null,
+    Func<string, NamedPipeClientStream>? createPipe = null) : IAsyncDisposable
 {
     public static readonly TimeSpan DefaultHeartbeat = TimeSpan.FromSeconds(2);
 
@@ -53,7 +62,7 @@ public sealed class PipeClient(string name, TimeSpan? retryDelay = null, TimeSpa
     {
         while (!ct.IsCancellationRequested)
         {
-            var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            var pipe = createPipe?.Invoke(name) ?? new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             try
             {
                 await pipe.ConnectAsync((int)Math.Max(100, _retry.TotalMilliseconds), ct).ConfigureAwait(false);
@@ -62,6 +71,13 @@ public sealed class PipeClient(string name, TimeSpan? retryDelay = null, TimeSpa
             {
                 await pipe.DisposeAsync().ConfigureAwait(false);
                 if (ct.IsCancellationRequested) return;
+                await Delay(_retry, ct).ConfigureAwait(false);
+                continue;
+            }
+
+            if (!Trusted(pipe))
+            {
+                await pipe.DisposeAsync().ConfigureAwait(false);
                 await Delay(_retry, ct).ConfigureAwait(false);
                 continue;
             }
@@ -90,6 +106,25 @@ public sealed class PipeClient(string name, TimeSpan? retryDelay = null, TimeSpa
             }
             await Delay(_retry, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Raised with a reason when a server is refused by the trust check.</summary>
+    public event Action<string>? ServerRefused;
+
+    private bool Trusted(NamedPipeClientStream pipe)
+    {
+        if (trustServer is null) return true;
+        try
+        {
+            if (trustServer(pipe)) return true;
+            ServerRefused?.Invoke("the pipe's server is not trusted");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+                                      or System.Security.Principal.IdentityNotMappedException)
+        {
+            ServerRefused?.Invoke("could not check the pipe's server: " + e.Message);
+        }
+        return false;
     }
 
     private async Task HeartbeatLoopAsync(CancellationToken ct)

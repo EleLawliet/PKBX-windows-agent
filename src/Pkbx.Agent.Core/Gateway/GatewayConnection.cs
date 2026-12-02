@@ -63,6 +63,7 @@ public sealed class GatewayConnection : IGatewayConnection
     private readonly CancellationTokenSource _life = new();
     private long _nextAckId;
     private volatile string? _closingReason;
+    private TimeSpan _liveness = Timeout.InfiniteTimeSpan; // pingInterval + pingTimeout from the open packet
     private Task? _receiveLoop;
 
     private GatewayConnection(ClientWebSocket ws, ILogger log) => (_ws, _log) = (ws, log);
@@ -109,8 +110,9 @@ public sealed class GatewayConnection : IGatewayConnection
                        ?? throw new GatewayClosedException("closed during the handshake");
             switch (SocketIoPacket.Decode(text))
             {
-                case Frame.Open when !opened:
+                case Frame.Open open when !opened:
                     opened = true;
+                    _liveness = LivenessOf(open.HandshakeJson);
                     var auth = "{\"credential\":" + JsonEncodedString(credential.Value) + "}";
                     await SendAsync(SocketIoPacket.Connect(auth), ct).ConfigureAwait(false);
                     break;
@@ -153,8 +155,25 @@ public sealed class GatewayConnection : IGatewayConnection
         var detail = "closed by the server";
         try
         {
-            while (await ReceiveTextAsync(_life.Token).ConfigureAwait(false) is { } text)
+            while (true)
             {
+                string? text;
+                using (var alive = CancellationTokenSource.CreateLinkedTokenSource(_life.Token))
+                {
+                    alive.CancelAfter(_liveness);
+                    try
+                    {
+                        text = await ReceiveTextAsync(alive.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!_life.IsCancellationRequested)
+                    {
+                        // a half-open path (no ping, no RST): give up on it so the agent reconnects
+                        detail = $"no ping from the server in {_liveness.TotalMilliseconds:0} ms";
+                        _ws.Abort();
+                        return;
+                    }
+                }
+                if (text is null) break;
                 switch (SocketIoPacket.Decode(text))
                 {
                     case Frame.Ping:
@@ -235,6 +254,25 @@ public sealed class GatewayConnection : IGatewayConnection
         }
     }
 
+    /// <summary>Engine.IO: the server pings every pingInterval; no frame within pingInterval + pingTimeout means it is gone.</summary>
+    private static TimeSpan LivenessOf(string handshakeJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(handshakeJson);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("pingInterval", out var i) && i.TryGetInt32(out var interval)
+                && root.TryGetProperty("pingTimeout", out var t) && t.TryGetInt32(out var timeout)
+                && interval > 0 && timeout > 0)
+                return TimeSpan.FromMilliseconds(interval + (long)timeout);
+        }
+        catch (JsonException)
+        {
+            // keep the default
+        }
+        return TimeSpan.FromSeconds(45); // EIO 4 defaults (25 s + 20 s)
+    }
+
     private static string? ReasonOf(string body)
     {
         try
@@ -253,8 +291,11 @@ public sealed class GatewayConnection : IGatewayConnection
     private static string JsonEncodedString(string value) =>
         "\"" + System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping.Encode(value) + "\"";
 
+    private int _disposed;
+
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         if (_ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
         {
             try

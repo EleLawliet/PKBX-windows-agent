@@ -15,7 +15,10 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        _pipe = new PipeClient(PipeServer.DefaultName);
+        // --dev: talk to a service run from a console as the current user (no kiosk ACL, not SYSTEM)
+        _pipe = e.Args.Contains("--dev")
+            ? new PipeClient(PipeServer.DefaultName)
+            : new PipeClient(PipeServer.DefaultName, trustServer: ServiceIdentity.IsService, createPipe: ServiceIdentity.Connect);
         _controller = new ShellController(_pipe, Dispatcher);
         _controller.Start();
         _pipe.Start();

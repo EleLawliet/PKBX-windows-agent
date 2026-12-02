@@ -51,16 +51,22 @@ New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 & icacls.exe $dataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "icacls failed on $dataDir" }
 
-$arguments = "--Pkbx:BaseUrl=$BaseUrl"
-if ($KioskAccount) { $arguments += " --Pkbx:KioskAccount=$KioskAccount" }
+# Values are quoted so an account name with spaces survives Windows' argument parsing.
+$arguments = "`"--Pkbx:BaseUrl=$BaseUrl`""
+if ($KioskAccount) { $arguments += " `"--Pkbx:KioskAccount=$KioskAccount`"" }
 $binPath = "`"$exe`" $arguments"
 
+# Not sc.exe for the path: Windows PowerShell 5.1 does not escape embedded quotes when calling a
+# native exe, so "C:\Program Files\..." would reach sc.exe split at the space. New-Service and the
+# registry take the string as is.
 if ($existing) {
-    & sc.exe config $ServiceName binPath= $binPath start= auto obj= LocalSystem | Out-Null
+    Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName" -Name ImagePath -Value $binPath
+    Set-Service -Name $ServiceName -StartupType Automatic
 } else {
-    & sc.exe create $ServiceName binPath= $binPath start= auto obj= LocalSystem DisplayName= "PKBX Agent" | Out-Null
+    New-Service -Name $ServiceName -BinaryPathName $binPath -DisplayName "PKBX Agent" -StartupType Automatic | Out-Null
 }
-if ($LASTEXITCODE -ne 0) { throw "sc.exe could not register $ServiceName" }
+$registered = (Get-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName").ImagePath
+if ($registered -ne $binPath) { throw "Service path not registered as expected: $registered" }
 & sc.exe description $ServiceName "PKBX station agent: locks and unlocks this PC for PKBX sessions." | Out-Null
 # restart after 5 s, 5 s, then 30 s; the failure count resets after a day
 & sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null

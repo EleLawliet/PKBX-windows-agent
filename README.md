@@ -13,7 +13,7 @@ reglas, misma prueba de aceptación (`device-sim conformance`).
 
 ## Estado
 
-Tareas 0–14 implementadas y con tests (`dotnet test`: 271 en verde). Falta lo
+Tareas 0–14 implementadas y con tests (`dotnet test`: 285 en verde), con la revisión final aplicada. Falta lo
 que necesita un PC real y PKBX:
 
 - **Tarea 12, prueba en un PC:** instalar el servicio, ver el código de
@@ -62,6 +62,14 @@ Como administrador:
   `%ProgramData%\PKBX\agent\logs\agent-AAAAMMDD.log`.
 - `.\install\uninstall.ps1` lo quita y conserva el emparejamiento;
   `-Purge` borra también los datos (habrá que emparejar de nuevo).
+
+Si la arena congela o restaura el disco (Deep Freeze, Reboot Restore, imágenes),
+excluye `%ProgramData%\PKBXgent`: guarda el contador `seq` y la sesión. Si se
+restaura igual, el agente se recupera solo al primer `stale_seq` (salta el
+contador hacia adelante), pero pierde los reportes que estaban en el buffer.
+
+Para desarrollo, el shell acepta `--dev` y entonces habla con un servicio lanzado
+desde una consola; sin esa opción solo acepta un pipe cuyo dueño sea SYSTEM.
 
 El endurecimiento de Windows (cuenta de quiosco, Shell Launcher con
 `Pkbx.Agent.Shell.exe` como shell, directivas) se hace con las herramientas de

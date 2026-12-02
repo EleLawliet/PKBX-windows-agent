@@ -22,6 +22,8 @@ que necesita un PC real y PKBX:
   `endsAt` sin red, hold de torneo, `game_launched`, matar el shell
   (`kiosk_removed`) y `device-sim conformance` contra el agente.
 
+Pasos y checklist: [docs/prueba-en-pc.md](docs/prueba-en-pc.md).
+
 Pendiente de confirmar con PKBX: qué URL codifica el QR de auto check-in. Hoy
 es configurable (`Pkbx:CheckInUrl`, por defecto `{baseUrl}/checkin/{token}`)
 porque `protocol.md` no lo dice.

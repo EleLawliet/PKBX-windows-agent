@@ -64,7 +64,7 @@ Como administrador:
   `-Purge` borra también los datos (habrá que emparejar de nuevo).
 
 Si la arena congela o restaura el disco (Deep Freeze, Reboot Restore, imágenes),
-excluye `%ProgramData%\PKBXgent`: guarda el contador `seq` y la sesión. Si se
+excluye `%ProgramData%\PKBX\agent`: guarda el contador `seq` y la sesión. Si se
 restaura igual, el agente se recupera solo al primer `stale_seq` (salta el
 contador hacia adelante), pero pierde los reportes que estaban en el buffer.
 

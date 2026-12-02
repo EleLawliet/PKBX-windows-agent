@@ -198,10 +198,10 @@ PKBX-windows-agent/
 
 **Files:** `App.xaml`, `LockWindow.xaml`, `OverlayWindow.xaml`, `Rules/OverlayPolicy.cs`, `Rules/Palette.cs`; tests de Rules.
 
-- [ ] Una `LockWindow` topmost sin bordes por monitor (`Screen.AllScreens`, re-armar en `DisplaySettingsChanged`); en el principal: marca, mensaje, QR (≥ 400 px de lado), código de emparejamiento o "llama al personal" según UiState.
-- [ ] Desbloqueado: ocultar las `LockWindow`; `OverlayWindow` click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE`) solo con ≤ 5:00, a todo color 6 s y luego atenuada.
-- [ ] Port de `OverlayPolicy` y `Palette` del repo de TV con sus tests (contraste 4.5:1, colores de marca inválidos → paleta por defecto).
-- [ ] Commit.
+- [x] Una `LockWindow` topmost sin bordes por monitor (`Screen.AllScreens`, re-armar en `DisplaySettingsChanged`); en el principal: marca, mensaje, QR (≥ 400 px de lado), código de emparejamiento o "llama al personal" según UiState.
+- [x] Desbloqueado: ocultar las `LockWindow`; `OverlayWindow` click-through (`WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE`) solo con ≤ 5:00, a todo color 6 s y luego atenuada.
+- [x] Port de `OverlayPolicy` y `Palette` del repo de TV con sus tests (contraste 4.5:1, colores de marca inválidos → paleta por defecto).
+- [x] Commit.
 
 ### Task 14: Shell — lanzador y juegos
 

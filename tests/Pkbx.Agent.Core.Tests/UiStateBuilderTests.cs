@@ -118,4 +118,12 @@ public class UiStateBuilderTests
         var ui = UiStateBuilder.Build(view, g => g.Id == "g_2");
         Assert.Equal([new GameItem("g_2", "B")], ui.Games);
     }
+
+    [Fact]
+    public void The_qr_carries_the_check_in_url_built_from_its_token()
+    {
+        var view = View(AgentMode.Locked, LockState.Locked) with { Qr = new Qr("t0k", T) };
+        var ui = UiStateBuilder.Build(view, qrUrl: token => "https://pkbx.test/checkin/" + token);
+        Assert.Equal(new QrInfo("t0k", T, "https://pkbx.test/checkin/t0k"), ui.Qr);
+    }
 }

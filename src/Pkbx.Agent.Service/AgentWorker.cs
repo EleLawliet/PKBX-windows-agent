@@ -14,6 +14,13 @@ public sealed class AgentOptions
     public string? KioskAccount { get; set; }
 
     public string? StatePath { get; set; }
+
+    /// <summary>What the lock-screen QR encodes; <c>{baseUrl}</c> and <c>{token}</c> are filled in.</summary>
+    public string CheckInUrl { get; set; } = "{baseUrl}/checkin/{token}";
+
+    public string QrUrl(string token) => CheckInUrl
+        .Replace("{baseUrl}", BaseUrl.TrimEnd('/'), StringComparison.Ordinal)
+        .Replace("{token}", Uri.EscapeDataString(token), StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -50,7 +57,7 @@ public sealed class AgentWorker(AgentOptions options, ILogger<AgentWorker> log, 
             if (view.PairingCode?.Code is { } code && code != shownCode)
                 log.LogInformation("Pairing code {Code} (valid until {ExpiresAt:o})", code, view.PairingCode.ExpiresAt);
             shownCode = view.PairingCode?.Code;
-            pipe.Publish(UiStateBuilder.Build(view));
+            pipe.Publish(UiStateBuilder.Build(view, qrUrl: options.QrUrl));
         };
         pipe.MessageReceived += message =>
         {
@@ -64,7 +71,7 @@ public sealed class AgentWorker(AgentOptions options, ILogger<AgentWorker> log, 
         };
         pipe.ClientsChanged += n => log.LogInformation("Shell connections: {Count}", n);
 
-        pipe.Publish(UiStateBuilder.Build(agent.View));
+        pipe.Publish(UiStateBuilder.Build(agent.View, qrUrl: options.QrUrl));
         pipe.Start();
         watchdog.Start();
         try

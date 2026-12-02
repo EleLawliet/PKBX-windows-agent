@@ -25,7 +25,7 @@ public static class UiStateBuilder
         ["update_required.body"] = "Llama al personal para actualizar esta estación",
     };
 
-    public static UiState Build(AgentView view, Func<Game, bool>? showGame = null)
+    public static UiState Build(AgentView view, Func<Game, bool>? showGame = null, Func<string, string>? qrUrl = null)
     {
         var locked = view.LockState == LockState.Locked;
         var mode = ModeOf(view, locked);
@@ -43,7 +43,7 @@ public static class UiStateBuilder
                 ? new BrandInfo(b.Name, b.LogoUrl, b.Colors.Background, b.Colors.Foreground, b.Colors.Brand,
                     b.Colors.BrandForeground, b.Colors.Header, b.Colors.HeaderForeground, b.Font)
                 : null,
-            Qr: locked && view.Mode == AgentMode.Locked && view.Qr is { } qr ? new QrInfo(qr.Token, qr.ExpiresAt) : null,
+            Qr: locked && view.Mode == AgentMode.Locked && view.Qr is { } qr ? new QrInfo(qr.Token, qr.ExpiresAt, qrUrl?.Invoke(qr.Token)) : null,
             SessionId: unlockedSession,
             EndsAt: locked ? null : view.EndsAt,
             OffsetMs: view.OffsetMs,

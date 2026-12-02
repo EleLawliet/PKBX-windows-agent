@@ -3,7 +3,19 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
+    <!-- Screen.AllScreens and SystemEvents for one lock window per monitor -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- LibraryImport (source-generated P/Invoke) -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- WinForms is only for Screen.AllScreens: keep its names out of the WPF code -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="QRCoder" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Pkbx.Ipc\Pkbx.Ipc.csproj" />
   </ItemGroup>

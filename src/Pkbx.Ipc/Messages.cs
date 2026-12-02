@@ -47,7 +47,8 @@ public sealed record BrandInfo(
     string HeaderForeground,
     string? Font);
 
-public sealed record QrInfo(string Token, DateTimeOffset ExpiresAt);
+/// <summary>The QR to draw: <see cref="Url"/> when the service has a check-in URL template, else the bare token.</summary>
+public sealed record QrInfo(string Token, DateTimeOffset ExpiresAt, string? Url = null);
 
 public sealed record GameItem(string Id, string Name);
 

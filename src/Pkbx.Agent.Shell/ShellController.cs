@@ -1,0 +1,134 @@
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Pkbx.Agent.Shell.Rules;
+using Pkbx.Ipc;
+using Forms = System.Windows.Forms;
+
+namespace Pkbx.Agent.Shell;
+
+/// <summary>
+/// Turns the latest <see cref="UiState"/> into windows: a <see cref="LockWindow"/> per monitor while
+/// locked (re-armed when monitors change), the countdown overlay while unlocked. Fails closed: it
+/// starts locked, and if the service goes quiet it still locks at <c>endsAt</c> on its own.
+/// </summary>
+internal sealed class ShellController : IDisposable
+{
+    private static readonly UiState Starting = new("starting", true, "Iniciando…", null, null, null, null, null, null,
+        null, 0, [], [], false, false);
+
+    private readonly PipeClient _pipe;
+    private readonly Dispatcher _ui;
+    private readonly DispatcherTimer _tick;
+    private readonly List<LockWindow> _locks = [];
+    private readonly OverlayWindow _overlay = new();
+    private UiState _state = Starting;
+    private Look _look = Look.From(null);
+    private DateTime? _overlayShownAt;
+
+    public ShellController(PipeClient pipe, Dispatcher ui)
+    {
+        _pipe = pipe;
+        _ui = ui;
+        _tick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) => Tick(), ui);
+    }
+
+    /// <summary>Raised on the UI thread after every render, with whether the screen is locked.</summary>
+    public event Action<UiState, bool>? Rendered;
+
+    public UiState State => _state;
+
+    public void Start()
+    {
+        _pipe.StateReceived += state => _ui.BeginInvoke(() => Apply(state));
+        SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
+        RebuildLocks();
+        Render();
+        _tick.Start();
+    }
+
+    private void Apply(UiState state)
+    {
+        if (state.SessionId != _state.SessionId || state.EndsAt != _state.EndsAt) _overlayShownAt = null;
+        _state = state;
+        _look = Look.From(state.Brand);
+        Render();
+    }
+
+    /// <summary>Locked by the service, or locally because <c>endsAt</c> passed (the service may be down).</summary>
+    private bool LockedNow =>
+        _state.Locked || _state.EndsAt is not { } endsAt || Remaining(endsAt) <= TimeSpan.Zero;
+
+    private TimeSpan Remaining(DateTimeOffset endsAt) =>
+        endsAt - DateTimeOffset.UtcNow.AddMilliseconds(_state.OffsetMs);
+
+    private void Render()
+    {
+        var locked = LockedNow;
+        var shown = locked && !_state.Locked
+            ? _state with { Mode = "locked", Locked = true, Title = "Tiempo terminado", Body = null, Qr = null }
+            : _state;
+
+        foreach (var w in _locks)
+        {
+            if (locked) w.Show(shown, _look);
+            else if (w.IsVisible) w.Hide();
+        }
+        UpdateOverlay(locked);
+        Rendered?.Invoke(shown, locked);
+    }
+
+    private void Tick()
+    {
+        var locked = LockedNow;
+        if (locked != _locks.Any(w => w.IsVisible))
+        {
+            Render();
+            return;
+        }
+        if (locked)
+            foreach (var w in _locks) Native.KeepOnTop(w);
+        UpdateOverlay(locked);
+    }
+
+    private void UpdateOverlay(bool locked)
+    {
+        if (locked || _state.EndsAt is not { } endsAt)
+        {
+            _overlay.Update(OverlayLook.Hidden, TimeSpan.Zero, "", _look);
+            _overlayShownAt = null;
+            return;
+        }
+        var remaining = Remaining(endsAt);
+        if (remaining > OverlayPolicy.Window)
+        {
+            _overlay.Update(OverlayLook.Hidden, remaining, "", _look);
+            _overlayShownAt = null;
+            return;
+        }
+        _overlayShownAt ??= DateTime.UtcNow;
+        var look = OverlayPolicy.Decide(remaining, DateTime.UtcNow - _overlayShownAt.Value);
+        _overlay.Update(look, remaining, "Tiempo restante", _look);
+    }
+
+    private void OnDisplaysChanged(object? sender, EventArgs e) => _ui.BeginInvoke(() =>
+    {
+        RebuildLocks();
+        Render();
+    });
+
+    private void RebuildLocks()
+    {
+        foreach (var w in _locks) w.Retire();
+        _locks.Clear();
+        foreach (var screen in Forms.Screen.AllScreens.OrderByDescending(s => s.Primary))
+            _locks.Add(new LockWindow(screen.Bounds, screen.Primary));
+    }
+
+    public void Dispose()
+    {
+        _tick.Stop();
+        SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
+        foreach (var w in _locks) w.Retire();
+        _overlay.Retire();
+    }
+}

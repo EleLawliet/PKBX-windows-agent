@@ -64,6 +64,7 @@ public sealed class StationAgent : IAsyncDisposable
     private Brand? _brand;
     private Games? _games;
     private long _nextPollMs = DefaultPollMs;
+    private long _confirmedCmdSeq;
     private long _lastSyncTimestamp;
     private DateTimeOffset? _qrRefreshAt;
     private TimeSpan _qrRetry;
@@ -88,6 +89,7 @@ public sealed class StationAgent : IAsyncDisposable
         _strings = s.Strings.ToModel();
         _brand = s.Brand.ToModel();
         _games = s.Games.ToModel();
+        _confirmedCmdSeq = s.ConfirmedCmdSeq;
         _lastSyncTimestamp = time.GetTimestamp();
     }
 
@@ -193,6 +195,7 @@ public sealed class StationAgent : IAsyncDisposable
         _code = null;
         _seeStaff = false;
         _verifier = new StateVerifier(Ed25519Verifier.Instance);
+        _confirmedCmdSeq = 0;
         _flushSignal.Set(); // the version report
         Publish();
     }
@@ -394,6 +397,9 @@ public sealed class StationAgent : IAsyncDisposable
 
         if (candidate is not null) _trust.Commit(candidate);
         _verifier.MarkApplied(r);
+        // appliedCmdSeq: only a command actually applied, never a rejected one (§4); kept in memory too,
+        // so a failed save still confirms it on the next hello or sync of this run
+        if (accepted.FreshCommand && applied == ApplyResult.Applied) _confirmedCmdSeq = r.Command.Seq;
         var gatewayChanged = r.GatewayUrl != _store.State.GatewayUrl;
         try
         {
@@ -403,6 +409,7 @@ public sealed class StationAgent : IAsyncDisposable
                 OffsetMs = _clock.OffsetMs,
                 LastAppliedRev = _verifier.LastAppliedRev,
                 LastAppliedCmdSeq = _verifier.LastAppliedCmdSeq,
+                ConfirmedCmdSeq = _confirmedCmdSeq,
                 TrustedKeys = candidate?.Keys ?? s.TrustedKeys,
                 KeysetEtag = candidate is null ? s.KeysetEtag : candidate.Etag,
                 Strings = r.Strings?.ToDto() ?? s.Strings,
@@ -688,7 +695,7 @@ public sealed class StationAgent : IAsyncDisposable
     {
         var s = _store.State;
         return new SyncPayload(Me.DeviceId, Me.StationId, _seq.Next(), _clock.DeviceNow, AgentInfo.Version, LockStateWire,
-            Platform: AgentInfo.Platform, StringsEtag: s.Strings?.Etag, KeysetEtag: _trust.Etag,
+            Platform: AgentInfo.Platform, AppliedCmdSeq: _confirmedCmdSeq, StringsEtag: s.Strings?.Etag, KeysetEtag: _trust.Etag,
             BrandEtag: s.Brand?.Etag, GamesEtag: s.Games?.Etag);
     }
 

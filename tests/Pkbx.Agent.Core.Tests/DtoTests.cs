@@ -20,6 +20,15 @@ public class DtoTests
     }
 
     [Fact]
+    public void Sync_payload_carries_applied_cmd_seq_after_lock_state()
+    {
+        var payload = new SyncPayload("dev_1", "st_1", 8, SentAt, "0.1.0", "locked", Platform: "windows",
+            AppliedCmdSeq: 7, StringsEtag: "s1");
+
+        Assert.Contains("\"lockState\":\"locked\",\"appliedCmdSeq\":7,\"stringsEtag\":\"s1\"", DeviceJson.Serialize(payload));
+    }
+
+    [Fact]
     public void Optional_etags_are_sent_only_when_held()
     {
         var poll = new PollPayload("dev_1", "st_1", 8, SentAt, "0.1.0", "unlocked",

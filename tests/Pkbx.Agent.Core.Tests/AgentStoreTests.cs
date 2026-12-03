@@ -71,6 +71,7 @@ public sealed class AgentStoreTests : IDisposable
             OffsetMs = -25_000,
             LastAppliedRev = 12,
             LastAppliedCmdSeq = 4,
+            ConfirmedCmdSeq = 3,
             Strings = new StringsDto("es-EC", "s1", new Dictionary<string, string> { ["a"] = "b" }),
             Games = new GamesDto("g1", [new GameDto("g_1", "AC")], true),
         });
@@ -81,6 +82,7 @@ public sealed class AgentStoreTests : IDisposable
         Assert.Equal("https://devices.pkbx.land", back.GatewayUrl);
         Assert.Equal("pk1", back.TrustedKeys!["k1"]);
         Assert.Equal(("e1", -25_000L, 12L, 4L), (back.KeysetEtag, back.OffsetMs, back.LastAppliedRev, back.LastAppliedCmdSeq));
+        Assert.Equal(3L, back.ConfirmedCmdSeq);
         Assert.Equal("b", back.Strings!.Messages["a"]);
         Assert.Equal("AC", Assert.Single(back.Games!.Items).Name);
         Assert.Equal(session, back.Session);

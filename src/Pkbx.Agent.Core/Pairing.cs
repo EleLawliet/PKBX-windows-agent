@@ -152,6 +152,7 @@ public sealed class Pairing(
             OffsetMs = clock.OffsetMs,
             LastAppliedRev = 0,
             LastAppliedCmdSeq = 0,
+            ConfirmedCmdSeq = 0,
             Reports = [.. s.Reports, version],
         });
         trust.Commit(candidate);

@@ -293,6 +293,61 @@ public sealed class StationAgentTests : IAsyncDisposable
         Assert.Equal((0L, "rejected", "bad_signature", "locked"), (ack.CmdSeq, ack.Result, ack.Reason, ack.LockState));
     }
 
+    private IEnumerable<SyncPayload> Sent(string name, IEnumerable<FakeConnection>? on = null) =>
+        (on ?? _gateway.Connections).SelectMany(c => c.Emitted).Where(e => e.Name == name)
+            .Select(e => DeviceJson.Deserialize<SyncPayload>(DeviceJson.Deserialize<EnvelopeDto>(e.Body).Payload));
+
+    [Fact]
+    public async Task Hello_and_sync_carry_the_last_applied_command_never_a_rejected_one()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Assert.Equal(0L, Sent("hello").First().AppliedCmdSeq);
+
+        Push(Unlock(cmdSeq: 5, minutes: 60));
+        await Until(() => Acks().Any());
+        await Advance(TimeSpan.FromMinutes(5.5), TimeSpan.FromSeconds(5));
+        await Until(() => Sent("sync").Any());
+        Assert.Equal(5L, Sent("sync").Last().AppliedCmdSeq);
+
+        // an unlock already past its end is rejected: it never counts as applied
+        Push(_platform.State(6, "unlock", "unlocked", "ses_2", _platform.Now.AddMinutes(-1), screen: "unlocked", rev: 8));
+        await Until(() => Acks().Count() == 2);
+        Assert.Equal("rejected", Acks().Last().Result);
+        var syncs = Sent("sync").Count();
+        await Advance(TimeSpan.FromMinutes(5.5), TimeSpan.FromSeconds(5));
+        await Until(() => Sent("sync").Count() > syncs);
+        Assert.Equal(5L, Sent("sync").Last().AppliedCmdSeq);
+    }
+
+    [Fact]
+    public async Task A_restart_keeps_the_applied_command_seq_for_the_next_hello()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(cmdSeq: 5, minutes: 60));
+        await Until(() => Acks().Any());
+
+        _stop.Cancel();
+        await Task.WhenAny(_run!, Task.Delay(5_000, TestContext.Current.CancellationToken));
+        await _agent.DisposeAsync();
+        var before = _gateway.Connections.Count;
+
+        using var stop = new CancellationTokenSource();
+        await using var again = new StationAgent(_api, _gateway, _store, _time, NullLogger.Instance, new Random(2));
+        var run = again.RunAsync(stop.Token);
+        try
+        {
+            await Until(() => Sent("hello", _gateway.Connections.Skip(before)).Any());
+            Assert.Equal(5L, Sent("hello", _gateway.Connections.Skip(before)).First().AppliedCmdSeq);
+        }
+        finally
+        {
+            stop.Cancel();
+            await Task.WhenAny(run, Task.Delay(5_000, TestContext.Current.CancellationToken));
+        }
+    }
+
     [Fact]
     public async Task An_unlock_already_past_its_end_is_acked_rejected_expired()
     {

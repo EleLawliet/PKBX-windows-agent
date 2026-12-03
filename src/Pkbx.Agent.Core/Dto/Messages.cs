@@ -74,6 +74,7 @@ public sealed record SyncPayload(
     string AgentVersion,
     string LockState,
     string? Platform = null,
+    long? AppliedCmdSeq = null,
     string? StringsEtag = null,
     string? KeysetEtag = null,
     string? BrandEtag = null,

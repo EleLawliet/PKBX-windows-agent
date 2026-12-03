@@ -37,7 +37,14 @@ public sealed record StoredState
     public long OffsetMs { get; init; }
     public RunningSession? Session { get; init; }
     public long LastAppliedRev { get; init; }
+    /// <summary>The last command processed, applied or rejected: decides "ack each new command once" (§5 rule 6).</summary>
     public long LastAppliedCmdSeq { get; init; }
+
+    /// <summary>
+    /// The last command actually applied, never a rejected one: sent as <c>appliedCmdSeq</c> on every
+    /// hello and sync, so pkbx keeps a player's extension even when its ack was lost (§4, §5 rule 7).
+    /// </summary>
+    public long ConfirmedCmdSeq { get; init; }
     public StringsDto? Strings { get; init; }
     public BrandDto? Brand { get; init; }
     public GamesDto? Games { get; init; }

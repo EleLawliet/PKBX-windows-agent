@@ -15,7 +15,7 @@ namespace Pkbx.Agent.Shell;
 internal sealed class ShellController : IDisposable
 {
     private static readonly UiState Starting = new("starting", true, "Iniciando…", null, null, null, null, null, null,
-        null, 0, [], [], false, false);
+        null, 0, [], false, false);
 
     private readonly PipeClient _pipe;
     private readonly Dispatcher _ui;

@@ -8,11 +8,12 @@ using Pkbx.Protocol;
 namespace Pkbx.Agent.Core;
 
 /// <summary>
-/// The station agent's loop (protocol §3–§7): pairs when needed, holds the gateway socket
-/// (hello first, reconnect policy), applies every verified state in arrival order, acks each new
-/// command once, polls over HTTP every <c>nextPollMs</c>, syncs for the QR, every 5 minutes and
-/// after uncommanded lock changes, and sends buffered reports. One device message is in flight at
-/// a time across both transports, in <c>seq</c> order.
+/// The station agent's loop (protocol §3–§7): pairs when needed (the only HTTP), then talks to pkbx
+/// over the gateway socket alone: hello first, reconnect policy, every verified state applied in
+/// arrival order, each new command acked once, syncs for the QR, every 5 minutes and after
+/// uncommanded lock changes, and buffered reports sent once a hello is accepted. One device message
+/// is in flight at a time, in <c>seq</c> order. With the socket down the end-time lock still runs and
+/// nothing is sent: the next hello carries the lock state and <c>appliedCmdSeq</c>.
 /// </summary>
 public sealed class StationAgent : IAsyncDisposable
 {
@@ -20,7 +21,6 @@ public sealed class StationAgent : IAsyncDisposable
     private static readonly TimeSpan QrLead = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan QrRetryMax = TimeSpan.FromSeconds(30);
     private const int MaxReportsPerBatch = 50;
-    private const long DefaultPollMs = 600_000;
 
     /// <summary>How far <c>seq</c> jumps after <c>stale_seq</c>; see <see cref="RecoverFromStaleSeq"/>.</summary>
     public const long StaleSeqJump = 100_000;
@@ -40,7 +40,6 @@ public sealed class StationAgent : IAsyncDisposable
     private readonly SemaphoreSlim _send = new(1, 1);
     private readonly AsyncSignal _syncSignal = new();
     private readonly AsyncSignal _flushSignal = new();
-    private readonly AsyncSignal _pollSignal = new();
     private readonly AsyncSignal _gatewaySignal = new();
     private readonly Lock _gate = new();
     private readonly HashSet<(string SessionId, string GameId)> _launched = [];
@@ -54,7 +53,6 @@ public sealed class StationAgent : IAsyncDisposable
     private volatile bool _seeStaff;
     private volatile bool _unpairRequested;
     private volatile bool _lockChangePending;
-    private volatile bool _httpOk;
     private volatile bool _booting;
     private DeviceCredential _credential;
     private DeviceKey? _key;
@@ -63,7 +61,6 @@ public sealed class StationAgent : IAsyncDisposable
     private Strings? _strings;
     private Brand? _brand;
     private Games? _games;
-    private long _nextPollMs = DefaultPollMs;
     private long _confirmedCmdSeq;
     private long _lastSyncTimestamp;
     private DateTimeOffset? _qrRefreshAt;
@@ -111,7 +108,7 @@ public sealed class StationAgent : IAsyncDisposable
         lock (_gate) return new Random(_random.Next());
     }
 
-    private bool IsOnline => _helloAccepted || _httpOk;
+    private bool IsOnline => _helloAccepted;
 
     private bool IsPaired =>
         _store.State.Paired is not null && _store.Credential is not null && _store.Key is not null && !_trust.IsEmpty;
@@ -144,7 +141,6 @@ public sealed class StationAgent : IAsyncDisposable
             {
                 Loop("state", StateLoopAsync, session.Token),
                 Loop("socket", SocketLoopAsync, session.Token),
-                Loop("poll", PollLoopAsync, session.Token),
                 Loop("sync", SyncLoopAsync, session.Token),
                 Loop("reports", FlushLoopAsync, session.Token),
             };
@@ -200,7 +196,7 @@ public sealed class StationAgent : IAsyncDisposable
         Publish();
     }
 
-    /// <summary>Revoked / repair required, confirmed over HTTP: forget the pairing and pair again.</summary>
+    /// <summary>Revoked / repair required, confirmed by a refused handshake: forget the pairing and pair again.</summary>
     private void RequestUnpair()
     {
         _log.LogWarning("Device unpaired by the server (confirmed); wiping the credential and pairing again");
@@ -365,11 +361,6 @@ public sealed class StationAgent : IAsyncDisposable
 
             case VerifyOutcome.Accepted accepted:
                 var r = accepted.Result;
-                if (item.Via == "poll" && _helloAccepted && r.Rev <= _verifier.LastAppliedRev)
-                {
-                    _log.LogDebug("Poll state rev {Rev} verified, not used (socket up)", r.Rev);
-                    return true;
-                }
                 await ApplyAsync(accepted, candidate, ct).ConfigureAwait(false);
                 return true;
         }
@@ -465,13 +456,13 @@ public sealed class StationAgent : IAsyncDisposable
         }
     }
 
-    /// <summary>Emits over the socket; null when the socket is not usable (the caller falls back to HTTP).</summary>
+    /// <summary>Emits over the socket; null when it did not answer (the message is not resent: §6).</summary>
     private async Task<SocketReply?> TryEmitAsync(IGatewayConnection socket, string name, string body, CancellationToken ct)
     {
         try
         {
             var reply = DeviceJson.Deserialize<SocketReply>(await socket.EmitAsync(name, body, ct).ConfigureAwait(false));
-            if (!reply.Ok) HandleSocketError(reply.Error);
+            if (!reply.Ok) HandleSocketError(socket, reply.Error);
             return reply;
         }
         catch (Exception e) when (e is TimeoutException or GatewayClosedException or JsonException)
@@ -499,11 +490,30 @@ public sealed class StationAgent : IAsyncDisposable
         _log.LogWarning("stale_seq from the server ({Via}): seq {From} was behind; jumped to {To}", via, from, _store.State.Seq);
     }
 
-    private void HandleSocketError(string? error)
+    private void HandleSocketError(IGatewayConnection socket, string? error)
     {
         _log.LogWarning("Gateway answered ok:false {Error}", error);
-        if (error == "stale_seq") RecoverFromStaleSeq("socket");
-        if (error == "unauthorized") LockSeeStaff();
+        switch (error)
+        {
+            case "stale_seq":
+                RecoverFromStaleSeq("socket");
+                break;
+            case "unauthorized":
+                LockSeeStaff();
+                break;
+            case "revoked" or "repair_required":
+                // not signed: lock, close, and let the next handshake confirm it (§6)
+                SuspectAuth(error);
+                _ = socket.DisposeAsync().AsTask();
+                break;
+        }
+    }
+
+    /// <summary>A socket said revoked / repair required: lock and show "see staff" until a handshake settles it.</summary>
+    private void SuspectAuth(string code)
+    {
+        _log.LogWarning("Gateway said {Code}; locking and confirming with the next handshake", code);
+        LockSeeStaff();
     }
 
     private void LockSeeStaff()
@@ -518,14 +528,15 @@ public sealed class StationAgent : IAsyncDisposable
         string Payload() => DeviceJson.Serialize(new AckPayload(Me.DeviceId, Me.StationId, _seq.Next(), _clock.DeviceNow,
             cmdSeq, result, LockStateWire, reason));
 
+        // socket only; a lost ack is not resent: appliedCmdSeq on the next hello or sync confirms the command
         if (_helloAccepted && _socket is { } socket)
         {
             var reply = await TryEmitAsync(socket, "ack", DeviceJson.Serialize(EnvelopeDto.From(Seal(EnvelopeType.Ack, Payload()))), ct)
                 .ConfigureAwait(false);
-            if (reply is not null) return true;
+            if (reply is { Ok: true }) return true;
         }
-        var http = await _api.AckAsync(_credential, Seal(EnvelopeType.Ack, Payload()), ct).ConfigureAwait(false);
-        return Note(http);
+        _log.LogWarning("Ack of command {CmdSeq} ({Result}) not delivered; the next hello or sync confirms it", cmdSeq, result);
+        return false;
     }, ct);
 
     private async Task<bool> FlushReportsAsync(CancellationToken ct)
@@ -535,30 +546,26 @@ public sealed class StationAgent : IAsyncDisposable
 
         var delivered = await Exclusive(async () =>
         {
-            IReadOnlyList<Envelope> Seal() => [.. pending.Select(p => this.Seal(EnvelopeType.Report, DeviceJson.Serialize(
+            IEnumerable<Envelope> Seal() => [.. pending.Select(p => this.Seal(EnvelopeType.Report, DeviceJson.Serialize(
                 new ReportPayload(Me.DeviceId, Me.StationId, _seq.Next(), _clock.DeviceNow, p.OccurredAt, p.Body))))];
 
-            if (_helloAccepted && _socket is { } socket)
+            // reports leave only after an accepted hello, sealed now with fresh seqs (§6, §7)
+            if (!_helloAccepted || _socket is not { } socket) return false;
+            var body = DeviceJson.Serialize(new ReportsRequest([.. Seal().Select(EnvelopeDto.From)]));
+            switch (await TryEmitAsync(socket, "report", body, ct).ConfigureAwait(false))
             {
-                var body = DeviceJson.Serialize(new ReportsRequest([.. Seal().Select(EnvelopeDto.From)]));
-                if (await TryEmitAsync(socket, "report", body, ct).ConfigureAwait(false) is { Ok: true } reply)
-                {
+                case { Ok: true } reply:
                     LogReportResults(reply.Results);
                     return true;
-                }
+                case { Error: "malformed" }:
+                    // the server will never take this batch: retrying it forever would block every
+                    // later usage/stop report, so drop it and say so
+                    _log.LogError("Gateway refused {Count} reports as malformed; dropping them: {Kinds}",
+                        pending.Count, string.Join(", ", pending.Select(p => p.Body.GetType().Name)));
+                    return true;
+                default:
+                    return false;
             }
-            var http = await _api.ReportsAsync(_credential, Seal(), ct).ConfigureAwait(false);
-            if (http is ApiResult<ReportsResponse>.Ok ok) LogReportResults(ok.Value.Results);
-            if (http is ApiResult<ReportsResponse>.Failed { Status: >= 400 and < 500 and not 408 } refused)
-            {
-                // the server will never take this batch (malformed, validation, too large): retrying it
-                // forever would block every later usage/stop/extension report, so drop it and say so
-                _log.LogError("Server refused {Count} reports ({Status} {Error}); dropping them: {Kinds}",
-                    pending.Count, refused.Status, refused.Error, string.Join(", ", pending.Select(p => p.Body.GetType().Name)));
-                _httpOk = true;
-                return true;
-            }
-            return Note(http);
         }, ct).ConfigureAwait(false);
 
         if (delivered) _store.Update(s => s with { Reports = [.. s.Reports.Skip(pending.Count)] });
@@ -573,30 +580,6 @@ public sealed class StationAgent : IAsyncDisposable
                 _log.LogWarning("Report seq {Seq}: {Status} {Reason}", r.Seq, r.Status, r.Reason);
     }
 
-    /// <summary>Records what an HTTP answer says about the network and auth; true for Ok.</summary>
-    private bool Note<T>(ApiResult<T> result)
-    {
-        switch (result)
-        {
-            case ApiResult<T>.Ok:
-                _httpOk = true;
-                return true;
-            case ApiResult<T>.Auth auth:
-                _httpOk = true;
-                if (auth.Error.NeedsRepair()) RequestUnpair();
-                else LockSeeStaff();
-                return false;
-            case ApiResult<T>.StaleSeq:
-                _httpOk = true;
-                RecoverFromStaleSeq("http");
-                return false;
-            default:
-                _httpOk = false;
-                _log.LogWarning("HTTP call failed: {Result}", result);
-                return false;
-        }
-    }
-
     // ------------------------------------------------------------------ socket
 
     private async Task SocketLoopAsync(CancellationToken ct)
@@ -606,7 +589,7 @@ public sealed class StationAgent : IAsyncDisposable
         {
             if (_replaced || _store.State.GatewayUrl is not { } url)
             {
-                if (!_replaced) _log.LogInformation("No gateway URL: running on the HTTP poll alone");
+                if (!_replaced) _log.LogError("No gateway URL known: waiting for one (pkbx always sends it)");
                 await _gatewaySignal.WaitAsync(Timeout.InfiniteTimeSpan, _time, ct).ConfigureAwait(false);
                 continue;
             }
@@ -619,8 +602,13 @@ public sealed class StationAgent : IAsyncDisposable
             catch (GatewayRefusedException refused)
             {
                 _log.LogWarning("Gateway refused the handshake: {Code}", refused.Code);
-                if (refused.Code is "revoked" or "repair_required") await SuspectAuthAsync(refused.Code, ct).ConfigureAwait(false);
-                else if (refused.Code == "unauthorized") LockSeeStaff();
+                if (refused.Code is "revoked" or "repair_required")
+                {
+                    RequestUnpair(); // a refused handshake reads the credential afresh: final on its own (§3)
+                    return;
+                }
+                if (refused.Code == "unauthorized") LockSeeStaff();
+                // busy, rate_limited, internal and anything new: keep the reconnect policy
                 await Task.Delay(policy.NextDelay(), _time, ct).ConfigureAwait(false);
                 continue;
             }
@@ -653,12 +641,12 @@ public sealed class StationAgent : IAsyncDisposable
                     switch (closed.ClosingReason)
                     {
                         case "replaced":
-                            _log.LogWarning("Another connection with this credential took over (closing replaced): not reconnecting; HTTP poll continues");
+                            _log.LogWarning("Another connection with this credential took over (closing replaced): not reconnecting; the end-time lock keeps running");
                             _replaced = true;
                             Publish();
                             continue;
                         case "revoked" or "repair_required":
-                            await SuspectAuthAsync(closed.ClosingReason, ct).ConfigureAwait(false);
+                            SuspectAuth(closed.ClosingReason);
                             break;
                         case "unauthorized":
                             LockSeeStaff();
@@ -685,8 +673,7 @@ public sealed class StationAgent : IAsyncDisposable
         if (reply is not { Ok: true, Result: { } result })
         {
             _log.LogWarning("Hello failed: {Error}", reply?.Error ?? "no answer");
-            if (reply?.Error is "revoked" or "repair_required") await SuspectAuthAsync(reply.Error, ct).ConfigureAwait(false);
-            return false;
+            return false; // revoked / repair_required were handled by HandleSocketError
         }
         return await EnqueueAsync(result, reply.Keyset, reply.KeysetEtag, EnvelopeType.State, "hello", ct).ConfigureAwait(false);
     }
@@ -713,62 +700,6 @@ public sealed class StationAgent : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// A socket said <c>revoked</c>/<c>repair_required</c>: not signed, so lock and confirm with one
-    /// authenticated poll, retried with backoff while it cannot be made (protocol §6).
-    /// </summary>
-    private async Task SuspectAuthAsync(string code, CancellationToken ct)
-    {
-        _log.LogWarning("Gateway said {Code}; locking and confirming over HTTP", code);
-        LockSeeStaff();
-        var backoff = new ReconnectPolicy(NewRandom());
-        while (true)
-        {
-            switch (await PollOnceAsync(ct).ConfigureAwait(false))
-            {
-                case ApiResult<StateResponse>.Ok:
-                    _log.LogInformation("{Code} not confirmed: an ordinary disconnect", code);
-                    return;
-                case ApiResult<StateResponse>.Auth:
-                    return; // handled by PollOnceAsync (unpair, or see staff)
-                default:
-                    await Task.Delay(backoff.NextDelay(), _time, ct).ConfigureAwait(false);
-                    break;
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ HTTP poll
-
-    private async Task PollLoopAsync(CancellationToken ct)
-    {
-        if (_store.State.GatewayUrl is null) await PollOnceAsync(ct).ConfigureAwait(false);
-        while (!ct.IsCancellationRequested)
-        {
-            await _pollSignal.WaitAsync(TimeSpan.FromMilliseconds(_nextPollMs), _time, ct).ConfigureAwait(false);
-            await PollOnceAsync(ct).ConfigureAwait(false);
-        }
-    }
-
-    private async Task<ApiResult<StateResponse>> PollOnceAsync(CancellationToken ct)
-    {
-        var result = await Exclusive(() =>
-        {
-            var s = _store.State;
-            var payload = DeviceJson.Serialize(new PollPayload(Me.DeviceId, Me.StationId, _seq.Next(), _clock.DeviceNow,
-                AgentInfo.Version, LockStateWire, s.Strings?.Etag, _trust.Etag, s.Brand?.Etag, s.Games?.Etag));
-            return _api.PollAsync(_credential, Seal(EnvelopeType.Poll, payload), ct);
-        }, ct).ConfigureAwait(false);
-
-        if (Note(result) && result is ApiResult<StateResponse>.Ok ok)
-        {
-            _lockChangePending = false;
-            await EnqueueAsync(ok.Value.Result, ok.Value.Keyset, ok.Value.KeysetEtag, EnvelopeType.PollResult, "poll", ct)
-                .ConfigureAwait(false);
-        }
-        return result;
-    }
-
     // ------------------------------------------------------------------ sync (QR, 5 min, lock changes)
 
     private async Task SyncLoopAsync(CancellationToken ct)
@@ -785,10 +716,13 @@ public sealed class StationAgent : IAsyncDisposable
             if (!_lockChangePending && !qrDue && !periodic) continue;
 
             var tokenBefore = _last?.Qr?.Token;
-            bool delivered;
-            if (_helloAccepted && _socket is { } socket) delivered = await SyncAsync(socket, ct).ConfigureAwait(false);
-            else if (_lockChangePending || qrDue) delivered = await PollOnceAsync(ct).ConfigureAwait(false) is ApiResult<StateResponse>.Ok;
-            else continue;
+            if (!_helloAccepted || _socket is not { } socket)
+            {
+                // nothing to send with the socket down: the next hello carries the lock state (§7)
+                _lockChangePending = false;
+                continue;
+            }
+            var delivered = await SyncAsync(socket, ct).ConfigureAwait(false);
 
             if (!delivered)
             {
@@ -825,8 +759,10 @@ public sealed class StationAgent : IAsyncDisposable
 
     private TimeSpan NextSyncDue()
     {
-        var due = Timeout.InfiniteTimeSpan;
-        if (_helloAccepted) due = Min(due, SyncMaxInterval - _time.GetElapsedTime(_lastSyncTimestamp));
+        // with the socket down nothing can be sent: an accepted hello wakes the loop (_syncSignal),
+        // and a due QR refresh must not spin it meanwhile
+        if (!_helloAccepted) return Timeout.InfiniteTimeSpan;
+        var due = Min(Timeout.InfiniteTimeSpan, SyncMaxInterval - _time.GetElapsedTime(_lastSyncTimestamp));
         if (_qrRefreshAt is { } at) due = Min(due, at - _clock.Now);
         // a pending lock change wakes the loop through _syncSignal; after a failed delivery the
         // retry backoff decides when to try again. InfiniteTimeSpan is -1 ms: never clamp it to zero.
@@ -844,7 +780,7 @@ public sealed class StationAgent : IAsyncDisposable
         var backoff = new ReconnectPolicy(NewRandom());
         while (!ct.IsCancellationRequested)
         {
-            if (_store.State.Reports.Count == 0)
+            if (_store.State.Reports.Count == 0 || !_helloAccepted)
             {
                 await _flushSignal.WaitAsync(Timeout.InfiniteTimeSpan, _time, ct).ConfigureAwait(false);
                 continue;

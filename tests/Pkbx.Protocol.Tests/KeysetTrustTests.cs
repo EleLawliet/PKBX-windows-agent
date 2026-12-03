@@ -38,7 +38,7 @@ public class KeysetTrustTests
         Assert.True(trust.Verify(env, EnvelopeType.State));
         Assert.False(trust.Verify(env with { Kid = "k9" }, EnvelopeType.State));
         Assert.False(trust.Verify(env with { Payload = "other" }, EnvelopeType.State));
-        Assert.False(trust.Verify(env, EnvelopeType.PollResult));
+        Assert.False(trust.Verify(env, EnvelopeType.Hello));
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public class KeysetTrustTests
         const string ks = """{"keys":["k1"]}""";
 
         Assert.Null(trust.Candidate(Keys(("k1", k1)), ks, [Signed(k1, "k1", ks, EnvelopeType.State)], "e1"));
-        Assert.Null(trust.Candidate(Keys(("k1", k1)), ks, [Signed(k1, "k1", ks, EnvelopeType.PollResult)], "e1"));
+        Assert.Null(trust.Candidate(Keys(("k1", k1)), ks, [Signed(k1, "k1", ks, EnvelopeType.Hello)], "e1"));
     }
 
     [Fact]

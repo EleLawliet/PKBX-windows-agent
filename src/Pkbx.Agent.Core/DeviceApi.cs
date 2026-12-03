@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Pkbx.Agent.Core.Dto;
@@ -17,9 +16,6 @@ public abstract record ApiResult<T>
     /// <summary>401: <c>unauthorized</c>, <c>revoked</c> or <c>repair_required</c>.</summary>
     public sealed record Auth(DeviceAuthError Error) : ApiResult<T>;
 
-    /// <summary>409 <c>stale_seq</c>: the <c>seq</c> was not above the last one the server accepted.</summary>
-    public sealed record StaleSeq : ApiResult<T>;
-
     /// <summary>429 (pairing start past its limit).</summary>
     public sealed record RateLimited(TimeSpan? RetryAfter) : ApiResult<T>;
 
@@ -27,14 +23,14 @@ public abstract record ApiResult<T>
     public sealed record Failed(int Status, string? Error) : ApiResult<T>;
 }
 
-/// <summary>The HTTP side of the device API (protocol §2, §7).</summary>
+/// <summary>
+/// The HTTP side of the device API: pairing only (protocol §2). After pairing the agent talks to pkbx
+/// over the gateway socket alone; the HTTP poll, ack and report endpoints were removed (2026-11-24).
+/// </summary>
 public interface IDeviceApi
 {
     Task<ApiResult<PairStartResponse>> PairAsync(PairStartRequest request, CancellationToken ct);
     Task<ApiResult<PairStatusResponse>> PairStatusAsync(Envelope pairStatus, CancellationToken ct);
-    Task<ApiResult<StateResponse>> PollAsync(DeviceCredential credential, Envelope poll, CancellationToken ct);
-    Task<ApiResult<OkResponse>> AckAsync(DeviceCredential credential, Envelope ack, CancellationToken ct);
-    Task<ApiResult<ReportsResponse>> ReportsAsync(DeviceCredential credential, IReadOnlyList<Envelope> reports, CancellationToken ct);
 }
 
 public sealed class DeviceApi(HttpClient http, Uri baseUrl, TimeSpan? timeout = null) : IDeviceApi
@@ -44,30 +40,17 @@ public sealed class DeviceApi(HttpClient http, Uri baseUrl, TimeSpan? timeout = 
     private readonly TimeSpan _timeout = timeout ?? DefaultTimeout;
 
     public Task<ApiResult<PairStartResponse>> PairAsync(PairStartRequest request, CancellationToken ct) =>
-        PostAsync<PairStartRequest, PairStartResponse>("/api/v1/devices/pair", request, null, ct);
+        PostAsync<PairStartRequest, PairStartResponse>("/api/v1/devices/pair", request, ct);
 
     public Task<ApiResult<PairStatusResponse>> PairStatusAsync(Envelope pairStatus, CancellationToken ct) =>
-        PostAsync<EnvelopeDto, PairStatusResponse>("/api/v1/devices/pair/status", EnvelopeDto.From(pairStatus), null, ct);
+        PostAsync<EnvelopeDto, PairStatusResponse>("/api/v1/devices/pair/status", EnvelopeDto.From(pairStatus), ct);
 
-    public Task<ApiResult<StateResponse>> PollAsync(DeviceCredential credential, Envelope poll, CancellationToken ct) =>
-        PostAsync<EnvelopeDto, StateResponse>("/api/v1/devices/poll", EnvelopeDto.From(poll), credential, ct);
-
-    public Task<ApiResult<OkResponse>> AckAsync(DeviceCredential credential, Envelope ack, CancellationToken ct) =>
-        PostAsync<EnvelopeDto, OkResponse>("/api/v1/devices/ack", EnvelopeDto.From(ack), credential, ct);
-
-    public Task<ApiResult<ReportsResponse>> ReportsAsync(
-        DeviceCredential credential, IReadOnlyList<Envelope> reports, CancellationToken ct) =>
-        PostAsync<ReportsRequest, ReportsResponse>("/api/v1/devices/reports",
-            new ReportsRequest([.. reports.Select(EnvelopeDto.From)]), credential, ct);
-
-    private async Task<ApiResult<TRes>> PostAsync<TReq, TRes>(
-        string path, TReq body, DeviceCredential? credential, CancellationToken ct)
+    private async Task<ApiResult<TRes>> PostAsync<TReq, TRes>(string path, TReq body, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUrl, path))
         {
             Content = new StringContent(DeviceJson.Serialize(body), Encoding.UTF8, "application/json"),
         };
-        if (credential is { } c) request.Headers.Authorization = new AuthenticationHeaderValue("Device", c.Value);
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(_timeout);
@@ -107,7 +90,6 @@ public sealed class DeviceApi(HttpClient http, Uri baseUrl, TimeSpan? timeout = 
             return response.StatusCode switch
             {
                 HttpStatusCode.Unauthorized => new ApiResult<TRes>.Auth(Wire.AuthErrorOf(error)),
-                HttpStatusCode.Conflict when error == "stale_seq" => new ApiResult<TRes>.StaleSeq(),
                 HttpStatusCode.TooManyRequests => new ApiResult<TRes>.RateLimited(RetryAfter(response)),
                 _ => new ApiResult<TRes>.Failed(status, error),
             };

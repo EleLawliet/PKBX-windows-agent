@@ -31,6 +31,8 @@ public sealed class GatewayConnectionTests : IAsyncLifetime
     [InlineData("unauthorized")]
     [InlineData("revoked")]
     [InlineData("repair_required")]
+    [InlineData("busy")]          // new in 2026-12-02: keep the reconnect policy, like rate_limited
+    [InlineData("rate_limited")]
     public async Task A_refused_handshake_throws_with_its_code_and_does_not_hang(string code)
     {
         _server.Refuse = _ => code;

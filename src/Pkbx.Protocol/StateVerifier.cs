@@ -71,7 +71,7 @@ public sealed class StateVerifier(ISignatureVerifier verifier, long lastAppliedR
         get { lock (_gate) return _lastAppliedCmdSeq; }
     }
 
-    /// <param name="type">The envelope type of the transport it came by: <c>state</c> on the socket, <c>poll_result</c> over HTTP.</param>
+    /// <param name="type">The envelope type it must verify as: <c>state</c> (the only one since 2026-11-24).</param>
     /// <param name="trusted">The keys to verify with (the current ones, or a keyset candidate that came with this state).</param>
     /// <param name="parse">Parses the exact payload text; may throw on a malformed payload.</param>
     /// <param name="deviceNowMs">The device clock now.</param>

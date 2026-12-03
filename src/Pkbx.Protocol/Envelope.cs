@@ -20,19 +20,17 @@ public sealed class EnvelopeType
     // server → device
     public static readonly EnvelopeType PairResult = new("pair_result");
     public static readonly EnvelopeType Keyset = new("keyset");
-    public static readonly EnvelopeType PollResult = new("poll_result");
     public static readonly EnvelopeType State = new("state");
 
     // device → server
     public static readonly EnvelopeType PairStatus = new("pair_status");
-    public static readonly EnvelopeType Poll = new("poll");
     public static readonly EnvelopeType Hello = new("hello");
     public static readonly EnvelopeType Sync = new("sync");
     public static readonly EnvelopeType Ack = new("ack");
     public static readonly EnvelopeType Report = new("report");
 
     public static IReadOnlyList<EnvelopeType> All { get; } =
-        [PairResult, Keyset, PollResult, State, PairStatus, Poll, Hello, Sync, Ack, Report];
+        [PairResult, Keyset, State, PairStatus, Hello, Sync, Ack, Report];
 
     private EnvelopeType(string wire) => Wire = wire;
 

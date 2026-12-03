@@ -41,10 +41,10 @@ public class CryptoTests
     }
 
     [Fact]
-    public void Envelope_types_are_the_ten_of_the_protocol()
+    public void Envelope_types_are_the_eight_of_the_protocol()
     {
         Assert.Equal(
-            ["pair_result", "keyset", "poll_result", "state", "pair_status", "poll", "hello", "sync", "ack", "report"],
+            ["pair_result", "keyset", "state", "pair_status", "hello", "sync", "ack", "report"],
             EnvelopeType.All.Select(t => t.Wire));
     }
 

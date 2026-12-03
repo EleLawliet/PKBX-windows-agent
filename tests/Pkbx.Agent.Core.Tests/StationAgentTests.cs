@@ -17,7 +17,7 @@ public sealed class StationAgentTests : IAsyncDisposable
     private readonly AgentStore _store;
     private readonly StationAgent _agent;
     private readonly CancellationTokenSource _stop = new();
-    private readonly ConcurrentQueue<long> _seqs = new(); // every seq, in the order it left, both transports
+    private readonly ConcurrentQueue<long> _seqs = new(); // every seq, in the order it left
     private StateResultDto _serverState;
     private Task? _run;
 
@@ -29,11 +29,6 @@ public sealed class StationAgentTests : IAsyncDisposable
         _serverState = _platform.State();
         _gateway.CurrentState = () => _serverState with { Nonce = Guid.NewGuid().ToString("N"), ServerTime = _platform.Now, IssuedAt = _platform.Now, ExpiresAt = _platform.Now.AddSeconds(30) };
         _gateway.Override = (name, body) => { LogSeqs(name, body); return null; };
-        _api.OnPoll = e => { LogSeqs("poll", DeviceJson.Serialize(EnvelopeDto.From(e))); return PollOk(_gateway.CurrentState()); };
-        var onAck = _api.OnAck;
-        _api.OnAck = e => { LogSeqs("ack", DeviceJson.Serialize(EnvelopeDto.From(e))); return onAck(e); };
-        var onReports = _api.OnReports;
-        _api.OnReports = r => { foreach (var e in r) _seqs.Enqueue(DeviceJson.Deserialize<ReportPayload>(e.Payload).Seq); return onReports(r); };
 
         _store = new AgentStore(Path.Combine(_dir, "state.json"), new IdentityProtector());
         _store.SetSecrets(DeviceCredential.Generate(), DeviceKey.Generate());
@@ -67,9 +62,6 @@ public sealed class StationAgentTests : IAsyncDisposable
         using var doc = System.Text.Json.JsonDocument.Parse(env.Payload);
         _seqs.Enqueue(doc.RootElement.GetProperty("seq").GetInt64());
     }
-
-    private ApiResult<StateResponse> PollOk(StateResultDto state) =>
-        new ApiResult<StateResponse>.Ok(new StateResponse(EnvelopeDto.From(_platform.Seal(state, EnvelopeType.PollResult))));
 
     private StateResultDto Unlock(long cmdSeq, double minutes, string? sessionId = "ses_1", long? rev = null) =>
         _platform.State(cmdSeq, "unlock", "unlocked", sessionId, _platform.Now.AddMinutes(minutes),
@@ -113,13 +105,11 @@ public sealed class StationAgentTests : IAsyncDisposable
 
     private IEnumerable<AckPayload> Acks() =>
         _gateway.Connections.SelectMany(c => c.Emitted).Where(e => e.Name == "ack")
-            .Select(e => DeviceJson.Deserialize<AckPayload>(DeviceJson.Deserialize<EnvelopeDto>(e.Body).Payload))
-            .Concat(_api.Bodies<Envelope>("ack").Select(e => DeviceJson.Deserialize<AckPayload>(e.Payload)));
+            .Select(e => DeviceJson.Deserialize<AckPayload>(DeviceJson.Deserialize<EnvelopeDto>(e.Body).Payload));
 
     private IEnumerable<ReportBody> SentReports() =>
         _gateway.Connections.SelectMany(c => c.Emitted).Where(e => e.Name == "report")
             .SelectMany(e => DeviceJson.Deserialize<ReportsRequest>(e.Body).Reports)
-            .Concat(_api.Bodies<IReadOnlyList<Envelope>>("reports").SelectMany(r => r).Select(EnvelopeDto.From))
             .Select(e => DeviceJson.Deserialize<ReportPayload>(e.Payload).Body);
 
     [Fact]
@@ -159,11 +149,8 @@ public sealed class StationAgentTests : IAsyncDisposable
         Push(_platform.State(1, "unlock", "unlocked", "ses_1", endsAt, screen: "unlocked", rev: 2));
         await Until(() => _agent.LockState == LockState.Unlocked);
 
-        // the network goes away: socket closed, gateway unreachable, HTTP failing
+        // the network goes away: socket closed, gateway unreachable
         _gateway.Refuse = () => throw new TimeoutException("unreachable");
-        var poll = _api.OnPoll;
-        _api.OnPoll = _ => new ApiResult<StateResponse>.Failed(0, "network");
-        _api.OnReports = _ => new ApiResult<ReportsResponse>.Failed(0, "network");
         _gateway.Current!.Close();
 
         var lockAt = endsAt.AddMilliseconds(-_platform.SkewMs); // endsAt on the device clock
@@ -178,89 +165,104 @@ public sealed class StationAgentTests : IAsyncDisposable
 
         // the network comes back: the usage report goes out
         _gateway.Refuse = () => null;
-        _api.OnPoll = poll;
-        _api.OnReports = r => new ApiResult<ReportsResponse>.Ok(new ReportsResponse([.. r.Select(e => new ReportResultDto(DeviceJson.Deserialize<ReportPayload>(e.Payload).Seq, "accepted"))]));
         await Advance(TimeSpan.FromSeconds(30));
         await Until(() => SentReports().OfType<UsageBody>().Any());
         Assert.DoesNotContain(_store.State.Reports, r => r.Body is UsageBody);
     }
 
     [Fact]
-    public async Task With_no_network_a_pending_lock_change_is_retried_with_backoff_not_in_a_loop()
+    public async Task With_the_socket_down_a_lock_change_waits_for_the_next_hello()
     {
         await Start();
         await Until(() => _agent.View.Online);
         Push(Unlock(1, 1));
         await Until(() => _agent.LockState == LockState.Unlocked);
-        _gateway.Refuse = () => throw new TimeoutException("unreachable");
-        _api.OnPoll = _ => new ApiResult<StateResponse>.Failed(0, "network");
-        _api.OnReports = _ => new ApiResult<ReportsResponse>.Failed(0, "network");
+        _gateway.Refuse = () => "internal";
         _gateway.Current!.Close();
+        var syncs = Sent("sync").Count();
 
         await Advance(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(1)); // locks at endsAt: a lock change to tell
-        var before = _api.Bodies<Envelope>("poll").Count();
+        var attempts = _gateway.Attempts;
         await Advance(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(1));
         await Task.Delay(200, TestContext.Current.CancellationToken);
 
         Assert.Equal(LockState.Locked, _agent.LockState);
-        Assert.InRange(_api.Bodies<Envelope>("poll").Count() - before, 3, 15); // backoff: 1, 2, 4, 8, 10, 10 ... s
+        Assert.Equal(syncs, Sent("sync").Count()); // nothing to send with the socket down
+        Assert.Empty(_api.Calls);                  // and no HTTP after pairing
+        Assert.InRange(_gateway.Attempts - attempts, 3, 10); // backoff: ... 8, 10, 10 s
+
+        // the gateway comes back: the hello tells the lock, then the usage report follows
+        var before = _gateway.Connections.Count;
+        _gateway.Refuse = () => null;
+        await Advance(TimeSpan.FromSeconds(15), TimeSpan.FromMilliseconds(250));
+        await Until(() => Sent("hello", _gateway.Connections.Skip(before)).Any());
+        Assert.Equal("locked", Sent("hello", _gateway.Connections.Skip(before)).First().LockState);
+        await Until(() => SentReports().OfType<UsageBody>().Any());
+        Assert.True(SentReports().OfType<UsageBody>().Single().Offline);
     }
 
     [Fact]
-    public async Task Closing_replaced_never_reconnects_but_keeps_polling()
+    public async Task Closing_replaced_never_reconnects_and_keeps_the_end_time_lock()
     {
         await Start();
         await Until(() => _agent.View.Online);
+        Push(Unlock(1, 2));
+        await Until(() => _agent.LockState == LockState.Unlocked);
         _gateway.Current!.Close("replaced");
 
-        await Advance(TimeSpan.FromMinutes(11), TimeSpan.FromSeconds(1));
+        await Advance(TimeSpan.FromMinutes(3), TimeSpan.FromSeconds(1));
 
         Assert.Equal(1, _gateway.Attempts);
-        Assert.NotEmpty(_api.Bodies<Envelope>("poll"));
+        Assert.Equal(LockState.Locked, _agent.LockState);
+        Assert.Empty(_api.Calls);
         Assert.False(_agent.View.Online);
     }
 
     [Fact]
-    public async Task A_socket_revoked_not_confirmed_by_http_keeps_the_credential_and_reconnects()
+    public async Task A_socket_revoked_followed_by_an_accepted_hello_keeps_the_credential()
     {
         await Start();
         await Until(() => _agent.View.Online);
         var credential = _store.Credential;
         Push(Unlock(1, 60));
         await Until(() => _agent.LockState == LockState.Unlocked);
-        _api.OnPoll = _ => PollOk(_gateway.CurrentState()); // the confirming poll succeeds
 
-        _gateway.Current!.Close("revoked");
-        await Until(() => _api.Bodies<Envelope>("poll").Any());
+        _gateway.Current!.Close("revoked"); // not signed: lock and confirm by connecting again
+        await Until(() => _agent.View.Mode == AgentMode.SeeStaff);
+        Assert.Equal(LockState.Locked, _agent.LockState);
+
         await Advance(TimeSpan.FromSeconds(15), TimeSpan.FromMilliseconds(100));
+        await Until(() => _gateway.Connections.Count >= 2 && _agent.View.Online);
 
+        Assert.NotEqual(AgentMode.SeeStaff, _agent.View.Mode); // an ordinary disconnect after all
         Assert.Equal(credential, _store.Credential);
         Assert.NotNull(_store.State.Paired);
-        Assert.True(_gateway.Attempts >= 2);
-        Assert.Empty(_api.Bodies<PairStartRequest>("pair"));
+        Assert.Empty(_api.Calls);
     }
 
     [Fact]
-    public async Task A_socket_revoked_confirmed_by_http_wipes_the_credential_and_pairs_again()
+    public async Task A_socket_revoked_confirmed_by_the_handshake_wipes_the_credential_and_pairs_again()
     {
         await Start();
         await Until(() => _agent.View.Online);
         Push(Unlock(1, 60));
         await Until(() => _agent.LockState == LockState.Unlocked);
-        _api.OnPoll = _ => new ApiResult<StateResponse>.Auth(DeviceAuthError.Revoked);
+        _gateway.Refuse = () => "revoked"; // the handshake reads the credential afresh: final on its own
         _api.OnPair = _ => new ApiResult<PairStartResponse>.Ok(new PairStartResponse("pr_9", "WXYZ-2345", _platform.Now.AddMinutes(10), 3000));
 
         _gateway.Current!.Close("revoked");
+        await Advance(TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(100));
         await Until(() => _api.Bodies<PairStartRequest>("pair").Any());
 
         Assert.Equal(LockState.Locked, _agent.LockState);
         Assert.Null(_store.State.Paired);
         Assert.Null(_store.State.TrustedKeys);
         Assert.Equal("WXYZ-2345", _agent.View.PairingCode?.Code);
+        Assert.All(_api.Calls, c => Assert.StartsWith("pair", c.Call));
     }
 
     [Fact]
-    public async Task Seq_strictly_increases_across_socket_and_http()
+    public async Task Seq_strictly_increases_across_reconnects()
     {
         await Start();
         await Until(() => _agent.View.Online);
@@ -268,13 +270,16 @@ public sealed class StationAgentTests : IAsyncDisposable
         await Until(() => Acks().Any());
         _agent.ReportGameLaunched("g_1");
         _agent.RequestStop();
-        await Advance(TimeSpan.FromMinutes(11), TimeSpan.FromSeconds(1)); // syncs, a poll, the lock at endsAt
+        _gateway.Current!.Close();
+        await Advance(TimeSpan.FromMinutes(11), TimeSpan.FromSeconds(1)); // reconnect, syncs, the lock at endsAt
 
         var seqs = _seqs.ToArray();
+        Assert.True(_gateway.Connections.Count >= 2);
         Assert.True(seqs.Length >= 6, $"only {seqs.Length} messages");
         Assert.Equal(seqs.OrderBy(s => s), seqs);
         Assert.Equal(seqs.Length, seqs.Distinct().Count());
         Assert.Equal(seqs.Max(), _store.State.Seq);
+        Assert.Empty(_api.Calls);
     }
 
     [Fact]
@@ -415,23 +420,6 @@ public sealed class StationAgentTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task With_the_socket_up_a_poll_is_applied_only_when_its_rev_is_newer()
-    {
-        await Start();
-        await Until(() => _agent.View.Online);
-        Push(Unlock(1, 60, rev: 10));
-        await Until(() => _agent.LockState == LockState.Unlocked);
-
-        // a poll whose state is older than what the socket delivered (rev 9, locked)
-        _api.OnPoll = _ => PollOk(_platform.State(1, "lock", "locked", rev: 9));
-        await Advance(TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-        await Until(() => _api.Bodies<Envelope>("poll").Any());
-        await Task.Delay(100, TestContext.Current.CancellationToken);
-
-        Assert.Equal(LockState.Unlocked, _agent.LockState);
-    }
-
-    [Fact]
     public async Task A_dropped_socket_reconnects_and_says_hello_again()
     {
         await Start();
@@ -458,11 +446,13 @@ public sealed class StationAgentTests : IAsyncDisposable
 
         await Until(() => _gateway.Connections.Count >= 2 && _gateway.Connections[^1].Emitted.Any(e => e.Name == "hello"));
         Assert.True(_gateway.Connections[0].IsClosed);
-        Assert.Single(_api.Bodies<Envelope>("ack")); // the ack still went out, over HTTP
+        Assert.Empty(_api.Calls); // the lost ack is not retried over HTTP: the next hello confirms the command
+        await Until(() => Sent("hello", _gateway.Connections.Skip(1)).Any());
+        Assert.Equal(1L, Sent("hello", _gateway.Connections.Skip(1)).First().AppliedCmdSeq);
     }
 
     [Fact]
-    public async Task A_batch_the_server_refuses_as_malformed_is_dropped_and_does_not_block_the_queue()
+    public async Task A_batch_the_socket_refuses_as_malformed_is_dropped_and_does_not_block_the_queue()
     {
         await Start();
         await Until(() => _agent.View.Online);
@@ -470,14 +460,12 @@ public sealed class StationAgentTests : IAsyncDisposable
         await Until(() => _agent.LockState == LockState.Unlocked);
 
         var log = _gateway.Override;
-        _gateway.Override = (name, body) => name == "report" ? """{"ok":false,"error":"malformed"}""" : log(name, body);
         var refusedOnce = false;
-        var accepted = _api.OnReports;
-        _api.OnReports = r =>
+        _gateway.Override = (name, body) =>
         {
-            if (refusedOnce) return accepted(r);
+            if (name != "report" || refusedOnce) return log(name, body);
             refusedOnce = true;
-            return new ApiResult<ReportsResponse>.Failed(400, "malformed");
+            return """{"ok":false,"error":"malformed"}""";
         };
 
         _agent.ReportGameLaunched("g_bad");
@@ -485,31 +473,53 @@ public sealed class StationAgentTests : IAsyncDisposable
         _agent.RequestStop();
         await Advance(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100));
 
-        await Until(() => _api.Bodies<IReadOnlyList<Envelope>>("reports").Count() >= 2);
+        await Until(() => SentReports().OfType<StopBody>().Any());
         Assert.Empty(_store.State.Reports);
+        Assert.Empty(_api.Calls);
     }
 
     [Fact]
-    public async Task After_stale_seq_the_counter_jumps_ahead_instead_of_climbing_one_by_one()
+    public async Task Busy_and_rate_limited_handshakes_keep_backing_off()
     {
         await Start();
         await Until(() => _agent.View.Online);
-        var poll = _api.OnPoll;
-        var stale = true;
-        _api.OnPoll = e =>
-        {
-            if (!stale) return poll(e);
-            stale = false;
-            return new ApiResult<StateResponse>.StaleSeq(); // e.g. state.json restored from a frozen disk image
-        };
-        var before = _store.State.Seq;
+        var credential = _store.Credential;
+        var codes = new Queue<string>(["busy", "rate_limited"]);
+        _gateway.Refuse = () => codes.Count > 0 ? codes.Dequeue() : null;
+        _gateway.Current!.Close();
 
-        await Advance(TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-        await Until(() => !stale);
-        await Advance(TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-        await Until(() => _api.Bodies<Envelope>("poll").Count() >= 2);
+        await Advance(TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(100));
+        await Until(() => _gateway.Connections.Count == 2 && _agent.View.Online);
 
-        Assert.True(_store.State.Seq >= before + StationAgent.StaleSeqJump, $"seq {_store.State.Seq} from {before}");
+        Assert.Equal(4, _gateway.Attempts); // first connect, busy, rate_limited, accepted
+        Assert.Equal(credential, _store.Credential);
+        Assert.NotEqual(AgentMode.SeeStaff, _agent.View.Mode);
+    }
+
+    [Fact]
+    public async Task A_report_is_never_sent_before_the_hello_is_accepted()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        Push(Unlock(1, 60));
+        await Until(() => _agent.LockState == LockState.Unlocked);
+        _gateway.Refuse = () => "internal";
+        _gateway.Current!.Close();
+
+        _agent.RequestStop(); // buffered as data while disconnected
+        await Advance(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100));
+        Assert.Empty(SentReports().OfType<StopBody>());
+        Assert.Empty(_api.Calls);
+
+        _gateway.Refuse = () => null;
+        await Advance(TimeSpan.FromSeconds(15), TimeSpan.FromMilliseconds(250));
+        await Until(() => SentReports().OfType<StopBody>().Any());
+
+        var last = _gateway.Connections[^1].Emitted.ToArray();
+        Assert.Equal("hello", last[0].Name);
+        long SeqOf(string body) => DeviceJson.Deserialize<ReportPayload>(DeviceJson.Deserialize<ReportsRequest>(body).Reports[0].Payload).Seq;
+        var hello = Sent("hello", [_gateway.Connections[^1]]).Single();
+        Assert.True(SeqOf(last.First(e => e.Name == "report").Body) > hello.Seq);
     }
 
     [Fact]

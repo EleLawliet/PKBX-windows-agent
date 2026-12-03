@@ -31,12 +31,12 @@ public class DtoTests
     [Fact]
     public void Optional_etags_are_sent_only_when_held()
     {
-        var poll = new PollPayload("dev_1", "st_1", 8, SentAt, "0.1.0", "unlocked",
+        var sync = new SyncPayload("dev_1", "st_1", 8, SentAt, "0.1.0", "unlocked",
             StringsEtag: "s1", KeysetEtag: null, BrandEtag: "b1", GamesEtag: "g1");
 
         Assert.Equal(
             """{"deviceId":"dev_1","stationId":"st_1","seq":8,"sentAt":"2026-11-23T18:00:00.000Z","agentVersion":"0.1.0","lockState":"unlocked","stringsEtag":"s1","brandEtag":"b1","gamesEtag":"g1"}""",
-            DeviceJson.Serialize(poll));
+            DeviceJson.Serialize(sync));
     }
 
     [Fact]

@@ -76,13 +76,12 @@ public class StateVerifierTests
     }
 
     [Fact]
-    public void A_poll_result_cannot_be_used_as_a_state_nor_the_other_way()
+    public void Another_envelope_type_cannot_be_used_as_a_state()
     {
-        Assert.Equal(VerifyFailure.BadSignature, Failure(Verify(Seal(Result(), type: EnvelopeType.PollResult))));
-        Assert.Equal(VerifyFailure.BadSignature,
-            Failure(Verify(Seal(Result(rev: 2)), type: EnvelopeType.PollResult)));
-        Assert.IsType<VerifyOutcome.Accepted>(
-            Verify(Seal(Result(rev: 3), type: EnvelopeType.PollResult), type: EnvelopeType.PollResult));
+        // e.g. a hello signed by the platform key, replayed to the device as a state
+        Assert.Equal(VerifyFailure.BadSignature, Failure(Verify(Seal(Result(), type: EnvelopeType.Hello))));
+        Assert.Equal(VerifyFailure.BadSignature, Failure(Verify(Seal(Result(rev: 2), type: EnvelopeType.PairResult))));
+        Assert.IsType<VerifyOutcome.Accepted>(Verify(Seal(Result(rev: 3))));
     }
 
     [Fact]

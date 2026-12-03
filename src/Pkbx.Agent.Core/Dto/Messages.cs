@@ -89,18 +89,6 @@ public sealed record SyncPayload(
     [JsonPropertyOrder(-1)] public string? Platform { get; init; } = Platform;
 }
 
-public sealed record PollPayload(
-    string DeviceId,
-    string StationId,
-    long Seq,
-    DateTimeOffset SentAt,
-    string AgentVersion,
-    string LockState,
-    string? StringsEtag = null,
-    string? KeysetEtag = null,
-    string? BrandEtag = null,
-    string? GamesEtag = null);
-
 public sealed record AckPayload(
     string DeviceId,
     string StationId,
@@ -154,10 +142,6 @@ public sealed record ReportsRequest(IReadOnlyList<EnvelopeDto> Reports);
 
 public sealed record ReportResultDto(long Seq, string Status, string? Reason = null);
 
-public sealed record ReportsResponse(IReadOnlyList<ReportResultDto> Results);
-
-public sealed record OkResponse(bool Ok);
-
 /// <summary>Every socket acknowledgement: <c>{ ok: true, ... }</c> or <c>{ ok: false, error }</c> (protocol §4).</summary>
 public sealed record SocketReply(
     bool Ok,
@@ -174,7 +158,7 @@ public sealed record ErrorResponse(string Error, string? Message = null);
 
 // ---- server → device ----
 
-/// <summary>HTTP poll answer, and the body of a socket <c>state</c> push / <c>hello</c>/<c>sync</c> reply.</summary>
+/// <summary>The body of a socket <c>state</c> push and of a <c>hello</c>/<c>sync</c> reply.</summary>
 public sealed record StateResponse(EnvelopeDto Result, SignedKeysetDto? Keyset = null, string? KeysetEtag = null);
 
 public sealed record CommandDto(

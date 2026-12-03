@@ -242,12 +242,6 @@ public sealed class StationAgent : IAsyncDisposable
         Buffer(new GameLaunchedBody(sessionId, gameId));
     }
 
-    public void RequestExtension(int minutes)
-    {
-        if (_machine.Running?.SessionId is not { } sessionId || minutes is not (30 or 60)) return;
-        Buffer(new ExtensionRequestBody(sessionId, minutes));
-    }
-
     public void RequestStop()
     {
         if (_machine.Running?.SessionId is not { } sessionId) return;
@@ -426,7 +420,6 @@ public sealed class StationAgent : IAsyncDisposable
         if (r.Strings is not null) _strings = r.Strings;
         if (r.Brand is not null) _brand = r.Brand;
         if (r.Games is not null) _games = r.Games;
-        _nextPollMs = r.NextPollMs > 0 ? r.NextPollMs : DefaultPollMs;
         if (r.Qr is null) _qrRefreshAt = null;
         else if (_view.Qr?.Token != r.Qr.Token)
         {
@@ -870,7 +863,7 @@ public sealed class StationAgent : IAsyncDisposable
 
         var view = new AgentView(mode, running is null ? LockState.Locked : LockState.Unlocked, _code,
             paired?.StationLabel, _last?.Screen, _strings, _brand, _last?.Qr, running?.SessionId, running?.EndsAt,
-            _clock.OffsetMs, _games?.Items ?? [], _last?.ExtendOffer, _helloAccepted, _replaced);
+            _clock.OffsetMs, _games?.Items ?? [], _helloAccepted, _replaced);
         Volatile.Write(ref _view, view);
         try
         {

@@ -46,11 +46,19 @@ public sealed record Brand(string Etag, string Name, string? LogoUrl, BrandColor
 
 public sealed record Qr(string Token, DateTimeOffset ExpiresAt);
 
-public sealed record ExtendOffer(string SessionId, IReadOnlyList<int> Options);
-
 public sealed record Game(string Id, string Name);
 
 public sealed record Games(string Etag, IReadOnlyList<Game> Items, bool Complete);
+
+public enum NoticeLevel { Info, Warning }
+
+/// <summary>
+/// Something to show over the session (time running out, a short balance, the next booking, a staff
+/// message): <see cref="Key"/> names a string in <see cref="Strings"/>, filled with <see cref="Params"/>.
+/// Hidden at <see cref="ExpiresAt"/> on the server clock; no state comes then (protocol §5 rule 11).
+/// </summary>
+public sealed record Notice(
+    string Id, string Key, IReadOnlyDictionary<string, string> Params, NoticeLevel Level, DateTimeOffset ExpiresAt);
 
 public sealed record StateResult(
     string StationId,
@@ -60,14 +68,13 @@ public sealed record StateResult(
     DateTimeOffset ExpiresAt,
     string Nonce,
     DateTimeOffset ServerTime,
-    long NextPollMs,
     Command Command,
-    ExtendOffer? ExtendOffer,
     Qr? Qr,
     Screen Screen,
     Strings? Strings,
     Brand? Brand,
     Games? Games,
+    IReadOnlyList<Notice> Notices,
     IReadOnlyList<string> ActiveKids,
     long Rev,
     string? GatewayUrl);

@@ -72,7 +72,6 @@ public sealed class AgentWorker(AgentOptions options, ILogger<AgentWorker> log, 
             {
                 case Heartbeat: watchdog.Beat(); break;
                 case LaunchedGame g: agent.ReportGameLaunched(g.GameId); break;
-                case ExtendRequest e: agent.RequestExtension(e.Minutes); break;
                 case StopRequest: agent.RequestStop(); break;
                 case UiStateRequest: pipe.Publish(Ui(agent.View)); break;
             }

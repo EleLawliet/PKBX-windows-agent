@@ -20,7 +20,7 @@ public sealed class PipeTests : IAsyncDisposable
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
 
     private static UiState Ui(string mode) => new(mode, mode != "unlocked", null, null, "PC 3", null, null, null, null,
-        null, 0, [], [], false, true);
+        null, 0, [], false, true);
 
     private static async Task Until(Func<bool> condition, int timeoutMs = 5_000)
     {
@@ -56,9 +56,9 @@ public sealed class PipeTests : IAsyncDisposable
         await Until(() => client.IsConnected);
 
         await client.SendAsync(new LaunchedGame("g_1"), Ct);
-        await client.SendAsync(new ExtendRequest(60), Ct);
+        await client.SendAsync(new StopRequest(), Ct);
 
-        await Until(() => _fromShell.OfType<LaunchedGame>().Any() && _fromShell.OfType<ExtendRequest>().Any());
+        await Until(() => _fromShell.OfType<LaunchedGame>().Any() && _fromShell.OfType<StopRequest>().Any());
         Assert.Equal("g_1", _fromShell.OfType<LaunchedGame>().Single().GameId);
     }
 
@@ -116,7 +116,7 @@ public sealed class PipeTrustTests : IAsyncDisposable
     {
         _server = new PipeServer(_name);
         _server.Publish(new UiState("unlocked", false, null, null, null, null, null, null, "ses_x",
-            DateTimeOffset.UtcNow.AddHours(10), 0, [], [], false, true));
+            DateTimeOffset.UtcNow.AddHours(10), 0, [], false, true));
         _server.Start();
     }
 

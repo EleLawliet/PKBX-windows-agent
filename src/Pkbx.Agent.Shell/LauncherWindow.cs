@@ -37,7 +37,6 @@ internal sealed class LauncherWindow : Window
     }
 
     public event Action<GameItem>? GamePicked;
-    public event Action<int>? ExtendPicked;
     public event Action? StopPicked;
 
     public void Show(UiState state, Look look)
@@ -55,8 +54,6 @@ internal sealed class LauncherWindow : Window
         _noGames.Visibility = _games.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         _actions.Children.Clear();
-        foreach (var minutes in state.ExtendOptions)
-            _actions.Children.Add(Button($"+{minutes} min", () => ExtendPicked?.Invoke(minutes)));
         if (state.SessionId is not null)
             _actions.Children.Add(Button("Terminar sesión", () => StopPicked?.Invoke()));
 

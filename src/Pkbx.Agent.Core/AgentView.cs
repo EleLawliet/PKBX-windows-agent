@@ -29,12 +29,11 @@ public sealed record AgentView(
     DateTimeOffset? EndsAt,
     long OffsetMs,
     IReadOnlyList<Game> Games,
-    ExtendOffer? ExtendOffer,
     bool Online,
     bool Replaced)
 {
     public static AgentView Initial { get; } = new(AgentMode.Starting, LockState.Locked, null, null, null, null, null,
-        null, null, null, 0, [], null, false, false);
+        null, null, null, 0, [], false, false);
 }
 
 internal static class ModelMapping

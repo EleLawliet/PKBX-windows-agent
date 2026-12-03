@@ -32,12 +32,11 @@ public class StateVerifierTests
             ExpiresAt: DateTimeOffset.FromUnixTimeMilliseconds(expiresAtMs),
             Nonce: nonce ?? $"n{cmdSeq}-{rev}",
             ServerTime: DateTimeOffset.FromUnixTimeMilliseconds(T0),
-            NextPollMs: 600_000,
             Command: new Command(cmdSeq, kind, Desired.Unlocked, "ses_1",
                 DateTimeOffset.FromUnixTimeMilliseconds(T0 + 3_600_000), null),
-            ExtendOffer: null, Qr: null,
+            Qr: null,
             Screen: new Screen(ScreenMode.Unlocked, "k", new Dictionary<string, string>()),
-            Strings: null, Brand: null, Games: null, ActiveKids: ["k1"], Rev: rev, GatewayUrl: null);
+            Strings: null, Brand: null, Games: null, Notices: [], ActiveKids: ["k1"], Rev: rev, GatewayUrl: null);
 
     private Envelope Seal(StateResult r, DeviceKey? key = null, string envKid = "k1", EnvelopeType? type = null)
     {

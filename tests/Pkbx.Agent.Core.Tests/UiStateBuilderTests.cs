@@ -57,24 +57,20 @@ public class UiStateBuilderTests
     }
 
     [Fact]
-    public void An_unlocked_session_carries_its_countdown_and_the_extend_options_of_that_session_only()
+    public void An_unlocked_session_carries_its_countdown()
     {
         var view = View(AgentMode.Unlocked, LockState.Unlocked, S(ScreenMode.Unlocked, "screen.unlocked", ("name", "Ana")), Es) with
         {
             SessionId = "ses_1", EndsAt = T.AddHours(1), OffsetMs = 25_000,
-            ExtendOffer = new ExtendOffer("ses_1", [30, 60]), Qr = new Qr("tok", T),
+            Qr = new Qr("tok", T),
             Games = [new Game("g_1", "Assetto Corsa")],
         };
 
         var ui = UiStateBuilder.Build(view);
 
         Assert.Equal(("unlocked", "Sesión de Ana", "ses_1", 25_000L), (ui.Mode, ui.Title, ui.SessionId, ui.OffsetMs));
-        Assert.Equal([30, 60], ui.ExtendOptions);
         Assert.Null(ui.Qr); // never a QR on an unlocked screen
         Assert.Equal([new GameItem("g_1", "Assetto Corsa")], ui.Games);
-
-        var otherSession = UiStateBuilder.Build(view with { ExtendOffer = new ExtendOffer("ses_0", [30]) });
-        Assert.Empty(otherSession.ExtendOptions);
     }
 
     [Fact]

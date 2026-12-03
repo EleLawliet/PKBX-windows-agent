@@ -6,7 +6,7 @@ namespace Pkbx.Agent.Core;
 /// <summary>
 /// Turns the agent's <see cref="AgentView"/> into the <see cref="UiState"/> the shell draws: texts
 /// resolved from the arena's strings (built-in Spanish ones until those arrive), the lock state over
-/// any stale screen, a QR only while locked, and extend options only for the running session.
+/// any stale screen, and a QR only while locked. Players extend from their phone: the station offers nothing.
 /// </summary>
 public static class UiStateBuilder
 {
@@ -49,9 +49,6 @@ public static class UiStateBuilder
             EndsAt: locked ? null : view.EndsAt,
             OffsetMs: view.OffsetMs,
             Games: [.. view.Games.Select(g => games is null ? new GameItem(g.Id, g.Name) : games(g)).OfType<GameItem>()],
-            ExtendOptions: unlockedSession is not null && view.ExtendOffer is { } offer && offer.SessionId == unlockedSession
-                ? [.. offer.Options]
-                : [],
             SeeStaff: view.Mode == AgentMode.SeeStaff,
             Online: view.Online);
     }

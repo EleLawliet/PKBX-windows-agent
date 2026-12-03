@@ -8,7 +8,6 @@ namespace Pkbx.Ipc;
 [JsonDerivedType(typeof(Heartbeat), "heartbeat")]
 [JsonDerivedType(typeof(UiStateRequest), "ui_state_request")]
 [JsonDerivedType(typeof(LaunchedGame), "launched_game")]
-[JsonDerivedType(typeof(ExtendRequest), "extend_request")]
 [JsonDerivedType(typeof(StopRequest), "stop_request")]
 public abstract record IpcMessage;
 
@@ -32,7 +31,6 @@ public sealed record UiState(
     DateTimeOffset? EndsAt,
     long OffsetMs,
     IReadOnlyList<GameItem> Games,
-    IReadOnlyList<int> ExtendOptions,
     bool SeeStaff,
     bool Online) : IpcMessage;
 
@@ -72,7 +70,5 @@ public sealed record Heartbeat : IpcMessage;
 public sealed record UiStateRequest : IpcMessage;
 
 public sealed record LaunchedGame(string GameId) : IpcMessage;
-
-public sealed record ExtendRequest(int Minutes) : IpcMessage;
 
 public sealed record StopRequest : IpcMessage;

@@ -49,7 +49,6 @@ internal sealed class ShellController : IDisposable
         {
             if (_games.Launch(game)) _ = _pipe.SendAsync(new LaunchedGame(game.Id), CancellationToken.None);
         };
-        _launcher.ExtendPicked += minutes => _ = _pipe.SendAsync(new ExtendRequest(minutes), CancellationToken.None);
         _launcher.StopPicked += () => _ = _pipe.SendAsync(new StopRequest(), CancellationToken.None);
         SystemEvents.DisplaySettingsChanged += OnDisplaysChanged;
         RebuildLocks();

@@ -267,7 +267,7 @@ public sealed class StationAgentTests : IAsyncDisposable
         Push(Unlock(1, 20));
         await Until(() => Acks().Any());
         _agent.ReportGameLaunched("g_1");
-        _agent.RequestExtension(30);
+        _agent.RequestStop();
         await Advance(TimeSpan.FromMinutes(11), TimeSpan.FromSeconds(1)); // syncs, a poll, the lock at endsAt
 
         var seqs = _seqs.ToArray();
@@ -427,7 +427,7 @@ public sealed class StationAgentTests : IAsyncDisposable
 
         _agent.ReportGameLaunched("g_bad");
         await Until(() => refusedOnce && _store.State.Reports.Count == 0);
-        _agent.RequestExtension(30);
+        _agent.RequestStop();
         await Advance(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(100));
 
         await Until(() => _api.Bodies<IReadOnlyList<Envelope>>("reports").Count() >= 2);

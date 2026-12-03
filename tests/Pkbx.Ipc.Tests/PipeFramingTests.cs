@@ -9,7 +9,7 @@ public class PipeFramingTests
         PairingCode: null, Brand: new BrandInfo("Arena", null, "#000000", "#ffffff", "#ff0066", "#ffffff", "#111111", "#eeeeee", "Inter"),
         Qr: new QrInfo("tok", DateTimeOffset.Parse("2026-11-23T18:05:00Z")),
         SessionId: "ses_1", EndsAt: DateTimeOffset.Parse("2026-11-23T19:00:00Z"), OffsetMs: -25_000,
-        Games: [new GameItem("g_1", "Assetto Corsa")], ExtendOptions: [30, 60], SeeStaff: false, Online: true);
+        Games: [new GameItem("g_1", "Assetto Corsa")], SeeStaff: false, Online: true);
 
     public static TheoryData<IpcMessage> Messages => new()
     {
@@ -17,7 +17,6 @@ public class PipeFramingTests
         new Heartbeat(),
         new UiStateRequest(),
         new LaunchedGame("g_1"),
-        new ExtendRequest(30),
         new StopRequest(),
     };
 

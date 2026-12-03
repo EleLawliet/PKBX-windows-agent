@@ -134,7 +134,6 @@ public static class TamperSignal
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(UsageBody), "usage")]
 [JsonDerivedType(typeof(StopBody), "stop")]
-[JsonDerivedType(typeof(ExtensionRequestBody), "extension_request")]
 [JsonDerivedType(typeof(TamperBody), "tamper")]
 [JsonDerivedType(typeof(VersionBody), "version")]
 [JsonDerivedType(typeof(GameLaunchedBody), "game_launched")]
@@ -143,8 +142,6 @@ public abstract record ReportBody;
 public sealed record UsageBody(string SessionId, DateTimeOffset StartedAt, DateTimeOffset EndedAt, bool Offline) : ReportBody;
 
 public sealed record StopBody(string SessionId) : ReportBody;
-
-public sealed record ExtensionRequestBody(string SessionId, int Minutes) : ReportBody;
 
 public sealed record TamperBody(string Signal, long? GapMs = null) : ReportBody;
 
@@ -187,8 +184,6 @@ public sealed record CommandDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] DateTimeOffset? EndsAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Reason);
 
-public sealed record ExtendOfferDto(string SessionId, IReadOnlyList<int> Options);
-
 public sealed record QrDto(string Token, DateTimeOffset ExpiresAt);
 
 public sealed record ScreenDto(string Mode, string Key, IReadOnlyDictionary<string, JsonElement> Params);
@@ -207,6 +202,9 @@ public sealed record BrandDto(
 
 public sealed record GameDto(string Id, string Name);
 
+public sealed record NoticeDto(
+    string Id, string Key, IReadOnlyDictionary<string, JsonElement> Params, string Level, DateTimeOffset ExpiresAt);
+
 public sealed record GamesDto(string Etag, IReadOnlyList<GameDto> Items, bool Complete);
 
 public sealed record StateResultDto(
@@ -217,9 +215,7 @@ public sealed record StateResultDto(
     DateTimeOffset ExpiresAt,
     string Nonce,
     DateTimeOffset ServerTime,
-    long NextPollMs,
     CommandDto Command,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] ExtendOfferDto? ExtendOffer,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] QrDto? Qr,
     ScreenDto Screen,
     IReadOnlyList<string> ActiveKids,
@@ -227,13 +223,13 @@ public sealed record StateResultDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? GatewayUrl,
     StringsDto? Strings = null,
     BrandDto? Brand = null,
-    GamesDto? Games = null)
+    GamesDto? Games = null,
+    IReadOnlyList<NoticeDto>? Notices = null)
 {
     public StateResult ToModel() => new(
-        StationId, DeviceId, Kid, IssuedAt, ExpiresAt, Nonce, ServerTime, NextPollMs,
+        StationId, DeviceId, Kid, IssuedAt, ExpiresAt, Nonce, ServerTime,
         new Command(Command.Seq, Wire.CommandKindOf(Command.Kind), Wire.DesiredOf(Command.Desired),
             Command.SessionId, Command.EndsAt, Command.Reason),
-        ExtendOffer is null ? null : new ExtendOffer(ExtendOffer.SessionId, ExtendOffer.Options),
         Qr is null ? null : new Qr(Qr.Token, Qr.ExpiresAt),
         new Screen(Wire.ScreenModeOf(Screen.Mode), Screen.Key,
             Screen.Params.ToDictionary(p => p.Key, p => ParamText(p.Value))),
@@ -243,6 +239,9 @@ public sealed record StateResultDto(
                 Brand.Colors.BrandForeground, Brand.Colors.Header, Brand.Colors.HeaderForeground),
             Brand.Font),
         Games is null ? null : new Games(Games.Etag, [.. Games.Items.Select(g => new Game(g.Id, g.Name))], Games.Complete),
+        [.. (Notices ?? []).Select(n => new Notice(n.Id, n.Key, n.Params.ToDictionary(p => p.Key, p => ParamText(p.Value)),
+            // an unknown level must not reject the whole state (and keep the player locked): show it plainly
+            n.Level == "warning" ? NoticeLevel.Warning : NoticeLevel.Info, n.ExpiresAt))],
         ActiveKids, Rev, GatewayUrl);
 
     // params values are strings or numbers (schemas.ts); keep numbers as their JSON text.
@@ -250,6 +249,6 @@ public sealed record StateResultDto(
     {
         JsonValueKind.String => value.GetString()!,
         JsonValueKind.Number => value.GetRawText(),
-        _ => throw new JsonException($"screen.params value of kind {value.ValueKind}"),
+        _ => throw new JsonException($"params value of kind {value.ValueKind}"),
     };
 }

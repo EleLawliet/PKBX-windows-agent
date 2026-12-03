@@ -52,13 +52,14 @@ public sealed class FakePlatform
         string screen = "locked",
         QrDto? qr = null,
         GamesDto? games = null,
+        IReadOnlyList<NoticeDto>? notices = null,
         string? gatewayUrl = "https://devices.pkbx.test",
         long? rev = null,
         string deviceId = DeviceId) =>
-        new(StationId, deviceId, Kid, Now, Now.AddSeconds(30), NextNonce(), Now, 600_000,
+        new(StationId, deviceId, Kid, Now, Now.AddSeconds(30), NextNonce(), Now,
             new CommandDto(cmdSeq, kind, desired, sessionId, endsAt, null),
-            null, qr, new ScreenDto(screen, "screen." + screen, new Dictionary<string, System.Text.Json.JsonElement>()),
-            [Kid], rev ?? Rev, gatewayUrl, Games: games);
+            qr, new ScreenDto(screen, "screen." + screen, new Dictionary<string, System.Text.Json.JsonElement>()),
+            [Kid], rev ?? Rev, gatewayUrl, Games: games, Notices: notices);
 
     public Envelope Seal(StateResultDto state, EnvelopeType type, DeviceKey? signWith = null) =>
         new EnvelopeSigner(signWith ?? Key).Seal(type, Kid, DeviceJson.Serialize(state));

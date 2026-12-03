@@ -177,7 +177,7 @@ public sealed record ErrorResponse(string Error, string? Message = null);
 // ---- server → device ----
 
 /// <summary>HTTP poll answer, and the body of a socket <c>state</c> push / <c>hello</c>/<c>sync</c> reply.</summary>
-public sealed record PollResponse(EnvelopeDto Result, SignedKeysetDto? Keyset = null, string? KeysetEtag = null);
+public sealed record StateResponse(EnvelopeDto Result, SignedKeysetDto? Keyset = null, string? KeysetEtag = null);
 
 public sealed record CommandDto(
     long Seq,
@@ -209,7 +209,7 @@ public sealed record GameDto(string Id, string Name);
 
 public sealed record GamesDto(string Etag, IReadOnlyList<GameDto> Items, bool Complete);
 
-public sealed record PollResultDto(
+public sealed record StateResultDto(
     string StationId,
     string DeviceId,
     string Kid,
@@ -229,7 +229,7 @@ public sealed record PollResultDto(
     BrandDto? Brand = null,
     GamesDto? Games = null)
 {
-    public PollResult ToModel() => new(
+    public StateResult ToModel() => new(
         StationId, DeviceId, Kid, IssuedAt, ExpiresAt, Nonce, ServerTime, NextPollMs,
         new Command(Command.Seq, Wire.CommandKindOf(Command.Kind), Wire.DesiredOf(Command.Desired),
             Command.SessionId, Command.EndsAt, Command.Reason),

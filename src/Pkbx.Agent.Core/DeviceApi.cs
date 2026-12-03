@@ -32,7 +32,7 @@ public interface IDeviceApi
 {
     Task<ApiResult<PairStartResponse>> PairAsync(PairStartRequest request, CancellationToken ct);
     Task<ApiResult<PairStatusResponse>> PairStatusAsync(Envelope pairStatus, CancellationToken ct);
-    Task<ApiResult<PollResponse>> PollAsync(DeviceCredential credential, Envelope poll, CancellationToken ct);
+    Task<ApiResult<StateResponse>> PollAsync(DeviceCredential credential, Envelope poll, CancellationToken ct);
     Task<ApiResult<OkResponse>> AckAsync(DeviceCredential credential, Envelope ack, CancellationToken ct);
     Task<ApiResult<ReportsResponse>> ReportsAsync(DeviceCredential credential, IReadOnlyList<Envelope> reports, CancellationToken ct);
 }
@@ -49,8 +49,8 @@ public sealed class DeviceApi(HttpClient http, Uri baseUrl, TimeSpan? timeout = 
     public Task<ApiResult<PairStatusResponse>> PairStatusAsync(Envelope pairStatus, CancellationToken ct) =>
         PostAsync<EnvelopeDto, PairStatusResponse>("/api/v1/devices/pair/status", EnvelopeDto.From(pairStatus), null, ct);
 
-    public Task<ApiResult<PollResponse>> PollAsync(DeviceCredential credential, Envelope poll, CancellationToken ct) =>
-        PostAsync<EnvelopeDto, PollResponse>("/api/v1/devices/poll", EnvelopeDto.From(poll), credential, ct);
+    public Task<ApiResult<StateResponse>> PollAsync(DeviceCredential credential, Envelope poll, CancellationToken ct) =>
+        PostAsync<EnvelopeDto, StateResponse>("/api/v1/devices/poll", EnvelopeDto.From(poll), credential, ct);
 
     public Task<ApiResult<OkResponse>> AckAsync(DeviceCredential credential, Envelope ack, CancellationToken ct) =>
         PostAsync<EnvelopeDto, OkResponse>("/api/v1/devices/ack", EnvelopeDto.From(ack), credential, ct);

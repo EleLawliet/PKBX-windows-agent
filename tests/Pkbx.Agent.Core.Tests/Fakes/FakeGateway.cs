@@ -20,7 +20,7 @@ public sealed class FakeGateway : IGatewayConnector
     public Func<string?> Refuse { get; set; } = () => null;
 
     /// <summary>The state the server answers hello/sync with.</summary>
-    public Func<PollResultDto> CurrentState { get; set; } = null!;
+    public Func<StateResultDto> CurrentState { get; set; } = null!;
 
     /// <summary>(event, body) → reply JSON; null → default behaviour.</summary>
     public Func<string, string, string?> Override { get; set; } = (_, _) => null;
@@ -45,11 +45,11 @@ public sealed class FakeGateway : IGatewayConnector
         };
     }
 
-    public string StateReply(PollResultDto state) =>
+    public string StateReply(StateResultDto state) =>
         DeviceJson.Serialize(new SocketReply(true, Result: EnvelopeDto.From(_platform.Seal(state, EnvelopeType.State))));
 
-    public string StatePush(PollResultDto state, EnvelopeType? signAs = null) =>
-        DeviceJson.Serialize(new PollResponse(EnvelopeDto.From(_platform.Seal(state, signAs ?? EnvelopeType.State))));
+    public string StatePush(StateResultDto state, EnvelopeType? signAs = null) =>
+        DeviceJson.Serialize(new StateResponse(EnvelopeDto.From(_platform.Seal(state, signAs ?? EnvelopeType.State))));
 
     private static IEnumerable<long> ReportSeqs(string body) =>
         DeviceJson.Deserialize<ReportsRequest>(body).Reports.Select(e => DeviceJson.Deserialize<ReportPayload>(e.Payload).Seq);

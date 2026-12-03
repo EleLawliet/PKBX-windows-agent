@@ -41,7 +41,7 @@ public abstract record VerifyOutcome
     /// Apply it. <paramref name="StaleCommand"/>: its command is older than the last applied one
     /// (apply the rest, ignore the command). <paramref name="FreshCommand"/>: a new command to ack once.
     /// </summary>
-    public sealed record Accepted(PollResult Result, bool StaleCommand, bool FreshCommand) : VerifyOutcome;
+    public sealed record Accepted(StateResult Result, bool StaleCommand, bool FreshCommand) : VerifyOutcome;
 }
 
 /// <summary>
@@ -80,7 +80,7 @@ public sealed class StateVerifier(ISignatureVerifier verifier, long lastAppliedR
         Envelope envelope,
         EnvelopeType type,
         TrustedKeys trusted,
-        Func<string, PollResult> parse,
+        Func<string, StateResult> parse,
         Identity identity,
         long deviceNowMs,
         long offsetMs)
@@ -88,7 +88,7 @@ public sealed class StateVerifier(ISignatureVerifier verifier, long lastAppliedR
         if (!trusted.Knows(envelope.Kid)) return Reject(VerifyFailure.UnknownKey);
         if (!trusted.Verify(envelope, type, verifier)) return Reject(VerifyFailure.BadSignature);
 
-        PollResult result;
+        StateResult result;
         try
         {
             result = parse(envelope.Payload);
@@ -122,7 +122,7 @@ public sealed class StateVerifier(ISignatureVerifier verifier, long lastAppliedR
     }
 
     /// <summary>Records what was applied, so older revs and commands are recognised. Only moves forward.</summary>
-    public void MarkApplied(PollResult result)
+    public void MarkApplied(StateResult result)
     {
         lock (_gate)
         {

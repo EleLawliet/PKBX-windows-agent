@@ -43,7 +43,7 @@ public sealed class FakePlatform
     }
 
     /// <summary>A whole state as the server builds it.</summary>
-    public PollResultDto State(
+    public StateResultDto State(
         long cmdSeq = 0,
         string kind = "none",
         string desired = "locked",
@@ -60,7 +60,7 @@ public sealed class FakePlatform
             null, qr, new ScreenDto(screen, "screen." + screen, new Dictionary<string, System.Text.Json.JsonElement>()),
             [Kid], rev ?? Rev, gatewayUrl, Games: games);
 
-    public Envelope Seal(PollResultDto state, EnvelopeType type, DeviceKey? signWith = null) =>
+    public Envelope Seal(StateResultDto state, EnvelopeType type, DeviceKey? signWith = null) =>
         new EnvelopeSigner(signWith ?? Key).Seal(type, Kid, DeviceJson.Serialize(state));
 
     private string NextNonce() => Base64Url.Encode(BitConverter.GetBytes(++_nonce));

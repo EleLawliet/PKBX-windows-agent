@@ -43,7 +43,7 @@ public class DeviceApiTests
 
         var result = await api.PollAsync(Cred, Env, TestContext.Current.CancellationToken);
 
-        var ok = Assert.IsType<ApiResult<PollResponse>.Ok>(result);
+        var ok = Assert.IsType<ApiResult<StateResponse>.Ok>(result);
         Assert.Equal("e1", ok.Value.KeysetEtag);
         var (request, body) = Assert.Single(handler.Seen);
         Assert.Equal(HttpMethod.Post, request.Method);
@@ -77,7 +77,7 @@ public class DeviceApiTests
     public async Task A_401_is_an_auth_refusal_with_its_code(string error, DeviceAuthError expected)
     {
         var (api, _) = Api(HttpStatusCode.Unauthorized, $$"""{"error":"{{error}}"}""");
-        var auth = Assert.IsType<ApiResult<PollResponse>.Auth>(await api.PollAsync(Cred, Env, TestContext.Current.CancellationToken));
+        var auth = Assert.IsType<ApiResult<StateResponse>.Auth>(await api.PollAsync(Cred, Env, TestContext.Current.CancellationToken));
         Assert.Equal(expected, auth.Error);
     }
 
@@ -109,7 +109,7 @@ public class DeviceApiTests
     public async Task Other_answers_are_failures(HttpStatusCode status, string body, int code, string? error)
     {
         var (api, _) = Api(status, body);
-        var failed = Assert.IsType<ApiResult<PollResponse>.Failed>(await api.PollAsync(Cred, Env, TestContext.Current.CancellationToken));
+        var failed = Assert.IsType<ApiResult<StateResponse>.Failed>(await api.PollAsync(Cred, Env, TestContext.Current.CancellationToken));
         Assert.Equal((code, error), (failed.Status, failed.Error));
     }
 
@@ -117,7 +117,7 @@ public class DeviceApiTests
     public async Task No_network_is_a_failure_not_an_exception()
     {
         var (api, _) = Api(_ => throw new HttpRequestException("no route"));
-        var failed = Assert.IsType<ApiResult<PollResponse>.Failed>(await api.PollAsync(Cred, Env, TestContext.Current.CancellationToken));
+        var failed = Assert.IsType<ApiResult<StateResponse>.Failed>(await api.PollAsync(Cred, Env, TestContext.Current.CancellationToken));
         Assert.Equal((0, "network"), (failed.Status, failed.Error));
     }
 
@@ -125,7 +125,7 @@ public class DeviceApiTests
     public async Task A_request_that_hangs_times_out()
     {
         var (api, _) = Api(_ => new TaskCompletionSource<HttpResponseMessage>().Task, TimeSpan.FromMilliseconds(50));
-        var failed = Assert.IsType<ApiResult<PollResponse>.Failed>(await api.PollAsync(Cred, Env, TestContext.Current.CancellationToken));
+        var failed = Assert.IsType<ApiResult<StateResponse>.Failed>(await api.PollAsync(Cred, Env, TestContext.Current.CancellationToken));
         Assert.Equal((0, "timeout"), (failed.Status, failed.Error));
     }
 

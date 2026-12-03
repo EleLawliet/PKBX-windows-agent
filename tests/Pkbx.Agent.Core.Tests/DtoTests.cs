@@ -83,7 +83,7 @@ public class DtoTests
     [Fact]
     public void A_state_payload_parses_into_the_protocol_model()
     {
-        var r = DeviceJson.ParsePollResult(StateJson);
+        var r = DeviceJson.ParseStateResult(StateJson);
 
         Assert.Equal(("st_1", "dev_1", "k1", 12L), (r.StationId, r.DeviceId, r.Kid, r.Rev));
         Assert.Equal(DateTimeOffset.Parse("2026-11-23T18:00:30Z"), r.ExpiresAt);
@@ -105,7 +105,7 @@ public class DtoTests
         var json = StateJson
             .Replace("\"strings\":{\"locale\":\"es-EC\",\"etag\":\"s1\",\"messages\":{\"hold.title\":\"Torneo {label}\"}},", "")
             .Replace("\"games\":{\"etag\":\"g1\",\"items\":[{\"id\":\"g_1\",\"name\":\"Assetto Corsa\"}],\"complete\":true},", "");
-        var r = DeviceJson.ParsePollResult(json);
+        var r = DeviceJson.ParseStateResult(json);
         Assert.Null(r.Strings);
         Assert.Null(r.Games);
     }
@@ -116,7 +116,7 @@ public class DtoTests
     [InlineData("\"rev\":12", "\"rev\":\"12\"")]            // wrong type
     public void A_payload_of_the_wrong_shape_does_not_parse(string from, string to)
     {
-        Assert.ThrowsAny<JsonException>(() => DeviceJson.ParsePollResult(StateJson.Replace(from, to)));
+        Assert.ThrowsAny<JsonException>(() => DeviceJson.ParseStateResult(StateJson.Replace(from, to)));
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public class DtoTests
     {
         var json = StateJson.Replace("\"kind\":\"unlock\"", "\"kind\":\"teleport\"")
             .Replace("\"mode\":\"hold\"", "\"mode\":\"party\"");
-        var r = DeviceJson.ParsePollResult(json);
+        var r = DeviceJson.ParseStateResult(json);
         Assert.Equal(CommandKind.None, r.Command.Kind);
         Assert.Equal(ScreenMode.Locked, r.Screen.Mode);
     }
@@ -132,9 +132,9 @@ public class DtoTests
     [Fact]
     public void A_server_state_serialised_by_a_fake_parses_back()
     {
-        var dto = DeviceJson.Deserialize<PollResultDto>(StateJson);
-        Assert.Equal(DeviceJson.ParsePollResult(StateJson), DeviceJson.ParsePollResult(DeviceJson.Serialize(dto)),
-            PollResultComparer.Instance);
+        var dto = DeviceJson.Deserialize<StateResultDto>(StateJson);
+        Assert.Equal(DeviceJson.ParseStateResult(StateJson), DeviceJson.ParseStateResult(DeviceJson.Serialize(dto)),
+            StateResultComparer.Instance);
     }
 
     [Fact]
@@ -178,13 +178,13 @@ public class DtoTests
             DeviceJson.Serialize(new PairStartRequest("pk", "h", AgentInfo.Platform, "0.1.0")));
     }
 
-    private sealed class PollResultComparer : IEqualityComparer<PollResult>
+    private sealed class StateResultComparer : IEqualityComparer<StateResult>
     {
-        public static readonly PollResultComparer Instance = new();
-        public bool Equals(PollResult? a, PollResult? b) =>
+        public static readonly StateResultComparer Instance = new();
+        public bool Equals(StateResult? a, StateResult? b) =>
             a is not null && b is not null && a.Nonce == b.Nonce && a.Rev == b.Rev && a.Command == b.Command
             && a.Screen.Params.SequenceEqual(b.Screen.Params) && a.Games!.Items.SequenceEqual(b.Games!.Items)
             && a.ExtendOffer!.Options.SequenceEqual(b.ExtendOffer!.Options) && a.Brand == b.Brand;
-        public int GetHashCode(PollResult r) => r.Nonce.GetHashCode();
+        public int GetHashCode(StateResult r) => r.Nonce.GetHashCode();
     }
 }

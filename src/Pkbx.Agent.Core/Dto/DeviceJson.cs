@@ -30,8 +30,8 @@ namespace Pkbx.Agent.Core.Dto;
 [JsonSerializable(typeof(SocketReply))]
 [JsonSerializable(typeof(ClosingDto))]
 [JsonSerializable(typeof(ErrorResponse))]
-[JsonSerializable(typeof(PollResponse))]
-[JsonSerializable(typeof(PollResultDto))]
+[JsonSerializable(typeof(StateResponse))]
+[JsonSerializable(typeof(StateResultDto))]
 public sealed partial class DeviceJsonContext : JsonSerializerContext;
 
 /// <summary>Serialises and parses device API JSON with the source-generated context.</summary>
@@ -51,7 +51,7 @@ public static class DeviceJson
         JsonSerializer.Deserialize(json, Info<T>()) ?? throw new JsonException($"null {typeof(T).Name}");
 
     /// <summary>Parses the exact payload text of a verified <c>state</c> / <c>poll_result</c> envelope.</summary>
-    public static PollResult ParsePollResult(string payload) => Deserialize<PollResultDto>(payload).ToModel();
+    public static StateResult ParseStateResult(string payload) => Deserialize<StateResultDto>(payload).ToModel();
 
     private static JsonTypeInfo<T> Info<T>() =>
         (JsonTypeInfo<T>?)Context.GetTypeInfo(typeof(T))

@@ -11,13 +11,13 @@ public class StateVerifierTests
     private readonly DeviceKey _k1 = DeviceKey.Generate();
     private readonly DeviceKey _other = DeviceKey.Generate();
     private readonly TrustedKeys _trusted;
-    private readonly Dictionary<string, PollResult> _byPayload = [];
+    private readonly Dictionary<string, StateResult> _byPayload = [];
     private readonly StateVerifier _verifier = new(Ed25519Verifier.Instance);
 
     public StateVerifierTests() =>
         _trusted = new TrustedKeys(new Dictionary<string, string> { ["k1"] = _k1.PublicKey }, "e1");
 
-    private static PollResult Result(
+    private static StateResult Result(
         long cmdSeq = 1,
         CommandKind kind = CommandKind.Unlock,
         string? nonce = null,
@@ -39,7 +39,7 @@ public class StateVerifierTests
             Screen: new Screen(ScreenMode.Unlocked, "k", new Dictionary<string, string>()),
             Strings: null, Brand: null, Games: null, ActiveKids: ["k1"], Rev: rev, GatewayUrl: null);
 
-    private Envelope Seal(PollResult r, DeviceKey? key = null, string envKid = "k1", EnvelopeType? type = null)
+    private Envelope Seal(StateResult r, DeviceKey? key = null, string envKid = "k1", EnvelopeType? type = null)
     {
         var payload = $$"""{"nonce":"{{r.Nonce}}","id":{{_byPayload.Count}}}""";
         _byPayload[payload] = r;

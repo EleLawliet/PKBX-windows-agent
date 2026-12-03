@@ -18,7 +18,7 @@ public sealed class StationAgentTests : IAsyncDisposable
     private readonly StationAgent _agent;
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentQueue<long> _seqs = new(); // every seq, in the order it left, both transports
-    private PollResultDto _serverState;
+    private StateResultDto _serverState;
     private Task? _run;
 
     public StationAgentTests()
@@ -68,10 +68,10 @@ public sealed class StationAgentTests : IAsyncDisposable
         _seqs.Enqueue(doc.RootElement.GetProperty("seq").GetInt64());
     }
 
-    private ApiResult<PollResponse> PollOk(PollResultDto state) =>
-        new ApiResult<PollResponse>.Ok(new PollResponse(EnvelopeDto.From(_platform.Seal(state, EnvelopeType.PollResult))));
+    private ApiResult<StateResponse> PollOk(StateResultDto state) =>
+        new ApiResult<StateResponse>.Ok(new StateResponse(EnvelopeDto.From(_platform.Seal(state, EnvelopeType.PollResult))));
 
-    private PollResultDto Unlock(long cmdSeq, double minutes, string? sessionId = "ses_1", long? rev = null) =>
+    private StateResultDto Unlock(long cmdSeq, double minutes, string? sessionId = "ses_1", long? rev = null) =>
         _platform.State(cmdSeq, "unlock", "unlocked", sessionId, _platform.Now.AddMinutes(minutes),
             screen: sessionId is null ? "hold" : "unlocked", rev: rev ?? cmdSeq + 1);
 
@@ -105,7 +105,7 @@ public sealed class StationAgentTests : IAsyncDisposable
         }
     }
 
-    private void Push(PollResultDto state, EnvelopeType? signAs = null)
+    private void Push(StateResultDto state, EnvelopeType? signAs = null)
     {
         _serverState = state;
         _gateway.Current!.Push("state", _gateway.StatePush(state, signAs));
@@ -162,7 +162,7 @@ public sealed class StationAgentTests : IAsyncDisposable
         // the network goes away: socket closed, gateway unreachable, HTTP failing
         _gateway.Refuse = () => throw new TimeoutException("unreachable");
         var poll = _api.OnPoll;
-        _api.OnPoll = _ => new ApiResult<PollResponse>.Failed(0, "network");
+        _api.OnPoll = _ => new ApiResult<StateResponse>.Failed(0, "network");
         _api.OnReports = _ => new ApiResult<ReportsResponse>.Failed(0, "network");
         _gateway.Current!.Close();
 
@@ -193,7 +193,7 @@ public sealed class StationAgentTests : IAsyncDisposable
         Push(Unlock(1, 1));
         await Until(() => _agent.LockState == LockState.Unlocked);
         _gateway.Refuse = () => throw new TimeoutException("unreachable");
-        _api.OnPoll = _ => new ApiResult<PollResponse>.Failed(0, "network");
+        _api.OnPoll = _ => new ApiResult<StateResponse>.Failed(0, "network");
         _api.OnReports = _ => new ApiResult<ReportsResponse>.Failed(0, "network");
         _gateway.Current!.Close();
 
@@ -247,7 +247,7 @@ public sealed class StationAgentTests : IAsyncDisposable
         await Until(() => _agent.View.Online);
         Push(Unlock(1, 60));
         await Until(() => _agent.LockState == LockState.Unlocked);
-        _api.OnPoll = _ => new ApiResult<PollResponse>.Auth(DeviceAuthError.Revoked);
+        _api.OnPoll = _ => new ApiResult<StateResponse>.Auth(DeviceAuthError.Revoked);
         _api.OnPair = _ => new ApiResult<PairStartResponse>.Ok(new PairStartResponse("pr_9", "WXYZ-2345", _platform.Now.AddMinutes(10), 3000));
 
         _gateway.Current!.Close("revoked");
@@ -284,7 +284,7 @@ public sealed class StationAgentTests : IAsyncDisposable
         await Until(() => _agent.View.Online);
 
         var forged = Unlock(5, 60);
-        _gateway.Current!.Push("state", DeviceJson.Serialize(new PollResponse(
+        _gateway.Current!.Push("state", DeviceJson.Serialize(new StateResponse(
             EnvelopeDto.From(_platform.Seal(forged, EnvelopeType.State, signWith: DeviceKey.Generate())))));
         await Until(() => Acks().Any());
 
@@ -445,7 +445,7 @@ public sealed class StationAgentTests : IAsyncDisposable
         {
             if (!stale) return poll(e);
             stale = false;
-            return new ApiResult<PollResponse>.StaleSeq(); // e.g. state.json restored from a frozen disk image
+            return new ApiResult<StateResponse>.StaleSeq(); // e.g. state.json restored from a frozen disk image
         };
         var before = _store.State.Seq;
 

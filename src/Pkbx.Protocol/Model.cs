@@ -1,6 +1,6 @@
 namespace Pkbx.Protocol;
 
-// Domain view of a verified state (`PollResult`, protocol §4). Agent.Core maps the wire JSON
+// Domain view of a verified state (`StateResult`, protocol §4). Agent.Core maps the wire JSON
 // into these types; nothing here depends on a JSON library. Port of core-protocol Model.kt.
 
 public enum LockState { Locked, Unlocked, Unknown }
@@ -52,7 +52,7 @@ public sealed record Game(string Id, string Name);
 
 public sealed record Games(string Etag, IReadOnlyList<Game> Items, bool Complete);
 
-public sealed record PollResult(
+public sealed record StateResult(
     string StationId,
     string DeviceId,
     string Kid,

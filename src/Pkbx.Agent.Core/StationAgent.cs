@@ -59,7 +59,7 @@ public sealed class StationAgent : IAsyncDisposable
     private DeviceCredential _credential;
     private DeviceKey? _key;
     private PairingCode? _code;
-    private PollResult? _last;
+    private StateResult? _last;
     private Strings? _strings;
     private Brand? _brand;
     private Games? _games;
@@ -352,7 +352,7 @@ public sealed class StationAgent : IAsyncDisposable
         }
 
         var outcome = _verifier.Verify(item.Result.ToEnvelope(), item.Type, candidate ?? _trust.Current,
-            DeviceJson.ParsePollResult, Me, _clock.DeviceNowMs, _clock.OffsetMs);
+            DeviceJson.ParseStateResult, Me, _clock.DeviceNowMs, _clock.OffsetMs);
 
         switch (outcome)
         {
@@ -704,7 +704,7 @@ public sealed class StationAgent : IAsyncDisposable
         if (name != "state" || !ReferenceEquals(connection, _socket)) return;
         try
         {
-            var push = DeviceJson.Deserialize<PollResponse>(body);
+            var push = DeviceJson.Deserialize<StateResponse>(body);
             _ = EnqueueAsync(push.Result, push.Keyset, push.KeysetEtag, EnvelopeType.State, "push", ct);
         }
         catch (JsonException e)
@@ -726,10 +726,10 @@ public sealed class StationAgent : IAsyncDisposable
         {
             switch (await PollOnceAsync(ct).ConfigureAwait(false))
             {
-                case ApiResult<PollResponse>.Ok:
+                case ApiResult<StateResponse>.Ok:
                     _log.LogInformation("{Code} not confirmed: an ordinary disconnect", code);
                     return;
-                case ApiResult<PollResponse>.Auth:
+                case ApiResult<StateResponse>.Auth:
                     return; // handled by PollOnceAsync (unpair, or see staff)
                 default:
                     await Task.Delay(backoff.NextDelay(), _time, ct).ConfigureAwait(false);
@@ -750,7 +750,7 @@ public sealed class StationAgent : IAsyncDisposable
         }
     }
 
-    private async Task<ApiResult<PollResponse>> PollOnceAsync(CancellationToken ct)
+    private async Task<ApiResult<StateResponse>> PollOnceAsync(CancellationToken ct)
     {
         var result = await Exclusive(() =>
         {
@@ -760,7 +760,7 @@ public sealed class StationAgent : IAsyncDisposable
             return _api.PollAsync(_credential, Seal(EnvelopeType.Poll, payload), ct);
         }, ct).ConfigureAwait(false);
 
-        if (Note(result) && result is ApiResult<PollResponse>.Ok ok)
+        if (Note(result) && result is ApiResult<StateResponse>.Ok ok)
         {
             _lockChangePending = false;
             await EnqueueAsync(ok.Value.Result, ok.Value.Keyset, ok.Value.KeysetEtag, EnvelopeType.PollResult, "poll", ct)
@@ -787,7 +787,7 @@ public sealed class StationAgent : IAsyncDisposable
             var tokenBefore = _last?.Qr?.Token;
             bool delivered;
             if (_helloAccepted && _socket is { } socket) delivered = await SyncAsync(socket, ct).ConfigureAwait(false);
-            else if (_lockChangePending || qrDue) delivered = await PollOnceAsync(ct).ConfigureAwait(false) is ApiResult<PollResponse>.Ok;
+            else if (_lockChangePending || qrDue) delivered = await PollOnceAsync(ct).ConfigureAwait(false) is ApiResult<StateResponse>.Ok;
             else continue;
 
             if (!delivered)

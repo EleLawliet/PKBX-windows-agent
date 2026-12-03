@@ -15,8 +15,8 @@ public sealed class FakeDeviceApi : IDeviceApi
     public Func<Envelope, ApiResult<PairStatusResponse>> OnPairStatus { get; set; } =
         _ => new ApiResult<PairStatusResponse>.Ok(new PairStatusResponse("pending", DateTimeOffset.UnixEpoch));
 
-    public Func<Envelope, ApiResult<PollResponse>> OnPoll { get; set; } =
-        _ => new ApiResult<PollResponse>.Failed(0, "network");
+    public Func<Envelope, ApiResult<StateResponse>> OnPoll { get; set; } =
+        _ => new ApiResult<StateResponse>.Failed(0, "network");
 
     public Func<Envelope, ApiResult<OkResponse>> OnAck { get; set; } =
         _ => new ApiResult<OkResponse>.Ok(new OkResponse(true));
@@ -33,7 +33,7 @@ public sealed class FakeDeviceApi : IDeviceApi
     public Task<ApiResult<PairStatusResponse>> PairStatusAsync(Envelope pairStatus, CancellationToken ct) =>
         Answer("pair_status", pairStatus, () => OnPairStatus(pairStatus));
 
-    public Task<ApiResult<PollResponse>> PollAsync(DeviceCredential credential, Envelope poll, CancellationToken ct) =>
+    public Task<ApiResult<StateResponse>> PollAsync(DeviceCredential credential, Envelope poll, CancellationToken ct) =>
         Answer("poll", poll, () => OnPoll(poll));
 
     public Task<ApiResult<OkResponse>> AckAsync(DeviceCredential credential, Envelope ack, CancellationToken ct) =>

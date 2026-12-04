@@ -10,17 +10,21 @@ reglas, misma prueba de aceptación (`device-sim conformance`).
 
 - Diseño: [docs/superpowers/specs/2026-11-23-windows-agent-design.md](docs/superpowers/specs/2026-11-23-windows-agent-design.md)
 - Plan: [docs/superpowers/plans/2026-11-23-windows-agent.md](docs/superpowers/plans/2026-11-23-windows-agent.md)
+- Actualización al protocolo 2026-12-02: [docs/superpowers/plans/2026-12-03-protocol-2026-12-02.md](docs/superpowers/plans/2026-12-03-protocol-2026-12-02.md)
 
 ## Estado
 
-Tareas 0–14 implementadas y con tests (`dotnet test`: 285 en verde), con la revisión final aplicada. Falta lo
-que necesita un PC real y PKBX:
+Tareas 0–14 implementadas y con tests, y el agente al día con el protocolo
+2026-12-02 (versión 0.2.0; `dotnet test`: 307 en verde). Falta lo que necesita un
+PC real y PKBX:
 
 - **Tarea 12, prueba en un PC:** instalar el servicio, ver el código de
   emparejamiento en el log y emparejar desde PKBX.
 - **Tarea 15, aceptación:** cobrar/extender/terminar contra pkbx.land, bloqueo a
   `endsAt` sin red, hold de torneo, `game_launched`, matar el shell
-  (`kiosk_removed`) y `device-sim conformance` contra el agente.
+  (`kiosk_removed`), avisos, `revoked` y `device-sim conformance` contra el agente.
+- **Staging:** comprobar que una extensión se conserva cuando el servicio se
+  reinicia antes del siguiente sync (`appliedCmdSeq`).
 
 Pasos y checklist: [docs/prueba-en-pc.md](docs/prueba-en-pc.md).
 
@@ -33,21 +37,37 @@ porque `protocol.md` no lo dice.
 | Proyecto | Qué hace |
 |---|---|
 | `Pkbx.Protocol` | Port 1:1 de `core-protocol` (Kotlin): firmas Ed25519, keyset, verificación de estados, reloj del servidor, máquina de estados de la estación |
-| `Pkbx.Agent.Core` | El agente: API HTTP, cliente Socket.IO del gateway, emparejamiento, el loop (`StationAgent`), almacén durable, catálogo de juegos, `UiState` para el shell |
+| `Pkbx.Agent.Core` | El agente: API HTTP de emparejamiento, cliente Socket.IO del gateway, el loop (`StationAgent`), avisos (`NoticeBoard`), almacén durable, catálogo de juegos, `UiState` para el shell |
 | `Pkbx.Ipc` | Pipe servicio ⇄ shell: mensajes JSON por línea, cliente/servidor, vigilancia del latido |
 | `Pkbx.Agent.Service` | Servicio de Windows (`PkbxAgent`, LocalSystem): secretos con DPAPI, logs, pipe con ACL |
-| `Pkbx.Agent.Shell` | Shell WPF de la cuenta de quiosco: bloqueo por monitor, aviso de últimos 5 min, lanzador, Job Object |
+| `Pkbx.Agent.Shell` | Shell WPF de la cuenta de quiosco: bloqueo por monitor, cuenta atrás y avisos del servidor, lanzador, Job Object |
 
 ## Compilar y probar
 
 Requisitos: Windows 10/11 para el servicio y el shell (las bibliotecas compilan
-en cualquier sistema), .NET 10 SDK, Node.js 20+ para `device-sim`.
+en cualquier sistema), .NET 10 SDK, Node.js 22+ para `device-sim`.
 
 ```powershell
 dotnet test
 dotnet publish src/Pkbx.Agent.Service -c Release -r win-x64 --self-contained -o publish/service
 dotnet publish src/Pkbx.Agent.Shell   -c Release -r win-x64 --self-contained -o publish/shell
 ```
+
+## Cómo habla con pkbx
+
+- **Emparejamiento por HTTP**, lo único que usa HTTP. Después, todo va por el
+  socket del gateway: `hello`, `sync`, confirmaciones (`ack`) y reportes. Sin
+  socket, el agente no envía nada y sigue bloqueando a la hora de fin por su
+  cuenta; el siguiente `hello` lleva el estado del bloqueo y `appliedCmdSeq`, el
+  último comando aplicado (nunca uno rechazado), que se guarda en disco.
+- **Avisos, no botones.** La estación no ofrece extensiones: los jugadores
+  extienden desde el móvil. El servidor manda `notices` (tiempo, saldo, próxima
+  reserva, mensajes del personal) y el shell los muestra en la cuenta atrás y en
+  la pantalla de bloqueo. Cada aviso se oculta a su hora, sin esperar otro estado.
+- **`revoked`.** Si el socket se cierra con `revoked` o `repair_required`, el
+  agente bloquea, muestra "llama al personal" y reconecta. Si el gateway rechaza
+  esa conexión con el mismo código, borra la credencial y muestra un código de
+  emparejamiento nuevo, sin reiniciar el servicio.
 
 ## Instalar en un PC de la arena
 
@@ -101,3 +121,5 @@ entrada inválida se ignora y queda en el log.
 
 El kit de dispositivos de pkbx (`protocol.md`, `simulator.md`,
 `device-sim.mjs`) es interno. Pon tu copia en `docs/vendor/`; git lo ignora.
+Donde el kit dice `pnpm device-sim <comando>`, ejecuta
+`node device-sim.mjs <comando>` desde `docs/vendor/`.

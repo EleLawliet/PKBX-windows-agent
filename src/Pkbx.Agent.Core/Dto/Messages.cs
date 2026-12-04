@@ -11,7 +11,7 @@ namespace Pkbx.Agent.Core.Dto;
 public static class AgentInfo
 {
     public const string Platform = "windows";
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 }
 
 public sealed record EnvelopeDto(int V, string Kid, string Payload, string Sig)

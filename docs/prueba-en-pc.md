@@ -67,20 +67,46 @@ mkdir C:\pkbx-test
 ### Sesión
 
 - [ ] Cobrar una sesión en recepción: el PC se desbloquea en 1–2 s.
-- [ ] Extender la sesión: el aviso de los últimos 5 minutos se ajusta a la nueva
-      hora de fin.
-- [ ] Con menos de 5 minutos, aparece el aviso sin tapar el juego. Se muestra
-      entero 6 s al aparecer y otra vez al llegar a 1:00; el resto del tiempo
-      queda atenuado.
+- [ ] Extender la sesión desde el móvil del jugador (la estación no tiene
+      botones de extensión): la cuenta atrás sigue la nueva hora de fin.
+- [ ] Con menos de 5 minutos, aparece la cuenta atrás sin tapar el juego. Se
+      muestra entera 6 s al aparecer y otra vez al llegar a 1:00; el resto del
+      tiempo queda atenuada.
 - [ ] Al llegar la hora de fin, el PC bloquea solo, en menos de 1 s.
 - [ ] "Terminar sesión" desde el shell: bloquea y PKBX recibe la parada.
 - [ ] Bloquear desde recepción a mitad de sesión: el PC bloquea al momento.
 - [ ] Hold de torneo: el PC se desbloquea sin sesión, muestra la etiqueta del
       hold y bloquea a su hora de fin.
 
+### Avisos
+
+- [ ] A 5 minutos del fin aparece el aviso de tiempo, destacado, con
+      "extiende desde tu teléfono" debajo si se puede extender.
+- [ ] Enviar un mensaje del personal desde pkbx con la estación bloqueada: se ve
+      en la pantalla de bloqueo, en todos los monitores.
+- [ ] Enviar otro durante una sesión: aparece bajo la cuenta atrás aunque
+      falten más de 5 minutos, y la superposición se ve entera 6 s.
+- [ ] Cada mensaje desaparece solo a su hora de caducidad, sin que pase nada
+      más.
+- [ ] Un mensaje con aspecto de HTML o con un enlace (`<b>hola</b>
+      https://…`) se ve tal cual, como texto, y no se puede pulsar.
+- [ ] Al terminar la sesión desaparecen sus avisos; los del personal siguen
+      hasta su hora.
+
+### Desemparejar (`revoked`)
+
+- [ ] Desemparejar la estación desde pkbx (o emparejarla a otro equipo): el PC
+      bloquea y muestra "llama al personal".
+- [ ] A los pocos segundos, sin reiniciar el servicio, aparece un código de
+      emparejamiento nuevo, y en el log "revoked".
+- [ ] Emparejar de nuevo con ese código: vuelve la pantalla de la arena.
+
 ### Sin red y con el reloj cambiado
 
 - [ ] Cobrar una sesión, quitar la red de la VM y esperar el fin: bloquea igual.
+- [ ] Mientras no hay red, el agente no envía nada (en el log no hay reintentos
+      continuos, solo intentos de reconexión cada vez más espaciados, hasta
+      10 s).
 - [ ] Devolver la red: la estación vuelve a estar en línea y PKBX recibe el uso
       que quedó pendiente.
 - [ ] Durante una sesión, adelantar y después atrasar la hora de Windows unos
@@ -156,14 +182,28 @@ mkdir C:\pkbx-test
 - [ ] Desinstalar con `.\install\uninstall.ps1` y reinstalar: conserva el
       emparejamiento. Con `-Purge`, pide emparejar de nuevo.
 
+## Staging
+
+Necesita un PKBX de staging (con las rutas `dev`) y la versión 0.2.0 del
+agente. Comprueba que una extensión no se pierde si el agente se reinicia antes
+de confirmarla con un `sync`.
+
+- [ ] Cobrar una sesión y extenderla.
+- [ ] Antes del siguiente `sync` (menos de 5 minutos), reiniciar el servicio
+      (Ctrl+C y volver a lanzarlo) o cerrar y abrir la consola del Sandbox.
+- [ ] En pkbx, la extensión se conserva: la hora de fin confirmada es la nueva.
+- [ ] En el log, el `hello` tras el reinicio lleva `appliedCmdSeq` con el `seq`
+      del comando de la extensión.
+
 ## Aceptación con los escenarios de `device-sim`
 
 `device-sim conformance` no se conecta a este agente: ejecuta su propio
 dispositivo simulado contra el servidor. Sirve para dos cosas:
 
 - [ ] Ejecutarlo contra el PKBX local, para confirmar que el servidor de pruebas
-      funciona:
-      `pnpm start conformance --base-url http://localhost:3000 --gateway-url http://localhost:3001`.
+      funciona. Desde `docs/vendor/`, con Node.js 22 o posterior:
+      `node device-sim.mjs conformance --base-url http://localhost:3000 --state ./pc-01.json`.
+      El archivo de estado tiene claves y credencial: no lo subas a git.
 - [ ] Usar sus escenarios como checklist contra el agente real (ver
       `docs/vendor/simulator.md`). Varios ya están cubiertos arriba:
 
@@ -172,13 +212,16 @@ dispositivo simulado contra el servidor. Sirve para dos cosas:
 | `unlock-lock` | desbloquea en < 1 s tras cobrar; bloquea en < 1 s al llegar la hora de fin | [ ] |
 | `hold` | hold sin sesión, con su etiqueta; bloquea a su hora de fin | [ ] |
 | `clock-skew` | con el reloj de Windows 25 s adelantado y luego atrasado, bloquea a la hora real | [ ] |
-| `stop`, `extend` | parada y extensión pedidas desde el shell llegan y se aplican | [ ] |
+| `stop` | "Terminar sesión" desde el shell llega y bloquea | [ ] |
+| `extend` | una extensión hecha desde el móvil mueve la hora de fin y la cuenta atrás | [ ] |
+| `extend-retired` | la estación no muestra botones de extensión | [ ] |
+| `confirmed-time` | tras una extensión, el siguiente `sync` y el `hello` después de un corte llevan `appliedCmdSeq` (ver Staging) | [ ] |
+| `notices` | aviso de tiempo con "extiende desde tu teléfono", saldo, próxima reserva y mensaje del personal; cada uno se oculta a su hora (ver Avisos) | [ ] |
 | `game-launch` | `game_launched` aceptado en la sesión actual | [ ] |
 | `reconnect` | tras un corte vuelve a conectar en < 5 s | [ ] |
 | `replaced` | otra conexión con la misma credencial cierra la del agente, y el agente no reconecta | [ ] |
 | `catch-up` | un cambio hecho con el agente desconectado se aplica al reconectar | [ ] |
-| `fallback` | sin socket, el agente sigue funcionando con las consultas HTTP | [ ] |
-| `revoked` | emparejar la estación a otro equipo: el agente bloquea, borra su credencial y pide un código nuevo | [ ] |
+| `revoked` | emparejar la estación a otro equipo: el agente bloquea, muestra "llama al personal", reconecta y, al confirmarlo el gateway, borra su credencial y pide un código nuevo | [ ] |
 | `offline` | 40 s sin red: PKBX la marca fuera de línea; al volver, en línea | [ ] |
 
 Los escenarios `replay`, `expired`, `unknown-key`, `wrong-station`, `stale-rev`,

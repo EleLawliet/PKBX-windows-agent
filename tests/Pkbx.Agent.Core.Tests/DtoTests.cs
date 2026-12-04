@@ -236,4 +236,8 @@ public class DtoTests
             && a.Params.OrderBy(p => p.Key).SequenceEqual(b.Params.OrderBy(p => p.Key));
         public int GetHashCode(Notice n) => n.Id.GetHashCode();
     }
+
+    [Fact]
+    public void The_agent_reports_version_0_2_0_for_the_2026_12_02_protocol() => Assert.Equal("0.2.0", AgentInfo.Version);
+
 }

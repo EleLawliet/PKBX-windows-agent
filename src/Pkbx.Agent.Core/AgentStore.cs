@@ -44,7 +44,7 @@ public sealed record StoredState
     /// The last command actually applied, never a rejected one: sent as <c>appliedCmdSeq</c> on every
     /// hello and sync, so pkbx keeps a player's extension even when its ack was lost (§4, §5 rule 7).
     /// </summary>
-    public long ConfirmedCmdSeq { get; init; }
+    public long? ConfirmedCmdSeq { get; init; }
     public StringsDto? Strings { get; init; }
     public BrandDto? Brand { get; init; }
     public GamesDto? Games { get; init; }

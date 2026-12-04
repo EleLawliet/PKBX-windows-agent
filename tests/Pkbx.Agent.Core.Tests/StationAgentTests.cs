@@ -38,8 +38,9 @@ public sealed class StationAgentTests : IAsyncDisposable
             GatewayUrl = "https://devices.pkbx.test",
             TrustedKeys = new Dictionary<string, string> { [_platform.Kid] = _platform.Key.PublicKey },
             KeysetEtag = "e1",
+            ConfirmedCmdSeq = 0, // as pairing leaves it
         });
-        _agent = new StationAgent(_api, _gateway, _store, _time, NullLogger.Instance, new Random(1));
+        _agent =new StationAgent(_api, _gateway, _store, _time, NullLogger.Instance, new Random(1));
     }
 
     public async ValueTask DisposeAsync()
@@ -323,6 +324,37 @@ public sealed class StationAgentTests : IAsyncDisposable
         await Advance(TimeSpan.FromMinutes(5.5), TimeSpan.FromSeconds(5));
         await Until(() => Sent("sync").Count() > syncs);
         Assert.Equal(5L, Sent("sync").Last().AppliedCmdSeq);
+    }
+
+    [Fact]
+    public async Task A_command_in_the_hello_reply_is_acked_on_that_socket()
+    {
+        _serverState = Unlock(cmdSeq: 1, minutes: 60); // extended from the phone while the station was offline
+        await Start();
+        await Until(() => _agent.LockState == LockState.Unlocked);
+        await Until(() => Acks().Any());
+
+        var ack = Assert.Single(Acks());
+        Assert.Equal((1L, "applied", "unlocked"), (ack.CmdSeq, ack.Result, ack.LockState));
+    }
+
+    [Fact]
+    public async Task A_station_upgraded_from_0_1_0_omits_applied_cmd_seq_until_it_applies_a_command()
+    {
+        // state.json written by 0.1.0: no confirmedCmdSeq, but commands were applied
+        _store.Update(s => s with { ConfirmedCmdSeq = null, LastAppliedCmdSeq = 40 });
+        await using var upgraded = new StationAgent(_api, _gateway, _store, _time, NullLogger.Instance, new Random(3));
+        var run = upgraded.RunAsync(_stop.Token);
+        await Until(() => Sent("hello").Any());
+        Assert.Null(Sent("hello").First().AppliedCmdSeq); // unknown, not 0: settled by acks alone
+
+        Push(Unlock(cmdSeq: 41, minutes: 60));
+        await Until(() => Acks().Any());
+        await Advance(TimeSpan.FromMinutes(5.5), TimeSpan.FromSeconds(5));
+        await Until(() => Sent("sync").Any());
+        Assert.Equal(41L, Sent("sync").Last().AppliedCmdSeq);
+        _stop.Cancel();
+        await Task.WhenAny(run, Task.Delay(5_000, TestContext.Current.CancellationToken));
     }
 
     [Fact]

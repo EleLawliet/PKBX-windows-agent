@@ -49,6 +49,8 @@ public sealed class StationAgent : IAsyncDisposable
     private CancellationTokenSource? _session;
     private volatile IGatewayConnection? _socket;
     private volatile bool _helloAccepted;
+    /// <summary>The connection whose hello reply is being applied: its acks go out on it (§5 rule 6).</summary>
+    private volatile IGatewayConnection? _helloReplySocket;
     private volatile bool _replaced;
     private volatile bool _seeStaff;
     private volatile bool _unpairRequested;
@@ -61,7 +63,8 @@ public sealed class StationAgent : IAsyncDisposable
     private Strings? _strings;
     private Brand? _brand;
     private Games? _games;
-    private long _confirmedCmdSeq;
+    /// <summary>Null after an upgrade from 0.1.0, which never stored it: unknown, so left out of hello and sync.</summary>
+    private long? _confirmedCmdSeq;
     private long _lastSyncTimestamp;
     private DateTimeOffset? _qrRefreshAt;
     private TimeSpan _qrRetry;
@@ -110,7 +113,7 @@ public sealed class StationAgent : IAsyncDisposable
         lock (_gate) return new Random(_random.Next());
     }
 
-    private bool IsOnline => _helloAccepted;
+    private bool IsOnline => _helloAccepted || _helloReplySocket is not null;
 
     private bool IsPaired =>
         _store.State.Paired is not null && _store.Credential is not null && _store.Key is not null && !_trust.IsEmpty;
@@ -363,7 +366,6 @@ public sealed class StationAgent : IAsyncDisposable
                 return true;
 
             case VerifyOutcome.Accepted accepted:
-                var r = accepted.Result;
                 await ApplyAsync(accepted, candidate, ct).ConfigureAwait(false);
                 return true;
         }
@@ -532,7 +534,7 @@ public sealed class StationAgent : IAsyncDisposable
             cmdSeq, result, LockStateWire, reason));
 
         // socket only; a lost ack is not resent: appliedCmdSeq on the next hello or sync confirms the command
-        if (_helloAccepted && _socket is { } socket)
+        if ((_helloAccepted ? _socket : _helloReplySocket) is { } socket)
         {
             var reply = await TryEmitAsync(socket, "ack", DeviceJson.Serialize(EnvelopeDto.From(Seal(EnvelopeType.Ack, Payload()))), ct)
                 .ConfigureAwait(false);
@@ -678,7 +680,17 @@ public sealed class StationAgent : IAsyncDisposable
             _log.LogWarning("Hello failed: {Error}", reply?.Error ?? "no answer");
             return false; // revoked / repair_required were handled by HandleSocketError
         }
-        return await EnqueueAsync(result, reply.Keyset, reply.KeysetEtag, EnvelopeType.State, "hello", ct).ConfigureAwait(false);
+        // a command in the reply (an extension made while offline) is acked on this socket, as the
+        // reference device does; reports still wait for the hello to be accepted
+        _helloReplySocket = connection;
+        try
+        {
+            return await EnqueueAsync(result, reply.Keyset, reply.KeysetEtag, EnvelopeType.State, "hello", ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _helloReplySocket = null;
+        }
     }
 
     private SyncPayload SyncPayload()

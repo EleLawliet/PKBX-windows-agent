@@ -15,7 +15,7 @@ reglas, misma prueba de aceptación (`device-sim conformance`).
 ## Estado
 
 Tareas 0–14 implementadas y con tests, y el agente al día con el protocolo
-2026-12-02 (versión 0.2.0; `dotnet test`: 307 en verde). Falta lo que necesita un
+2026-12-02 (versión 0.2.0; `dotnet test`: 309 en verde). Falta lo que necesita un
 PC real y PKBX:
 
 - **Tarea 12, prueba en un PC:** instalar el servicio, ver el código de

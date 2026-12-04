@@ -66,6 +66,8 @@ public sealed class StationAgent : IAsyncDisposable
     private DateTimeOffset? _qrRefreshAt;
     private TimeSpan _qrRetry;
     private AgentView _view = AgentView.Initial;
+    private readonly Lock _noticeGate = new();
+    private ITimer? _noticeTimer;
 
     public StationAgent(
         IDeviceApi api, IGatewayConnector connector, AgentStore store, TimeProvider time, ILogger log, Random? random = null)
@@ -223,6 +225,7 @@ public sealed class StationAgent : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _machine.Dispose();
+        lock (_noticeGate) _noticeTimer?.Dispose();
         if (_socket is { } s) await s.DisposeAsync().ConfigureAwait(false);
     }
 
@@ -804,9 +807,14 @@ public sealed class StationAgent : IAsyncDisposable
             : running is not null ? AgentMode.Unlocked
             : AgentMode.Locked;
 
+        // the latest state's notices, whole (none after a wipe; not kept on disk: the hello's reply repeats them)
+        var now = _clock.Now;
+        var notices = NoticeBoard.Visible(_last?.Notices ?? [], now, running?.SessionId);
+        ArmNoticeTimer(NoticeBoard.NextExpiry(notices, now), now);
+
         var view = new AgentView(mode, running is null ? LockState.Locked : LockState.Unlocked, _code,
             paired?.StationLabel, _last?.Screen, _strings, _brand, _last?.Qr, running?.SessionId, running?.EndsAt,
-            _clock.OffsetMs, _games?.Items ?? [], _helloAccepted, _replaced);
+            _clock.OffsetMs, _games?.Items ?? [], notices, _helloAccepted, _replaced);
         Volatile.Write(ref _view, view);
         try
         {
@@ -815,6 +823,26 @@ public sealed class StationAgent : IAsyncDisposable
         catch (Exception e)
         {
             _log.LogError(e, "View listener failed");
+        }
+    }
+
+    /// <summary>
+    /// One timer for the next notice expiry: no state comes when a notice expires (§5 rule 11), so the
+    /// view is published again then. Re-armed on every publish.
+    /// </summary>
+    private void ArmNoticeTimer(DateTimeOffset? expiry, DateTimeOffset now)
+    {
+        lock (_noticeGate)
+        {
+            if (expiry is not { } at)
+            {
+                _noticeTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                return;
+            }
+            var due = at - now;
+            if (due < TimeSpan.Zero) due = TimeSpan.Zero;
+            _noticeTimer ??= _time.CreateTimer(_ => Publish(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _noticeTimer.Change(due, Timeout.InfiniteTimeSpan);
         }
     }
 }

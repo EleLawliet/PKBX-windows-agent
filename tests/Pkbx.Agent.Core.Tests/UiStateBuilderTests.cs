@@ -122,4 +122,79 @@ public class UiStateBuilderTests
         var ui = UiStateBuilder.Build(view, qrUrl: token => "https://pkbx.test/checkin/" + token);
         Assert.Equal(new QrInfo("t0k", T, "https://pkbx.test/checkin/t0k"), ui.Qr);
     }
+
+    private static readonly Strings NoticeStrings = new("es-EC", "s2", new Dictionary<string, string>
+    {
+        ["notice.time_left_5"] = "Quedan menos de {minutes} min",
+        ["notice.next_booking"] = "Próxima reserva a las {time}",
+        ["notice.open_until"] = "Tu saldo alcanza hasta las {time}",
+        ["notice.extend_from_phone"] = "Extiende desde tu teléfono",
+        ["notice.open_top_up"] = "Recarga desde tu teléfono",
+        ["notice.staff"] = "{text}",
+    });
+
+    private static Notice Notice(string id, string key, NoticeLevel level, params (string, string)[] ps) =>
+        new(id, key, ps.ToDictionary(p => p.Item1, p => p.Item2), level, T.AddMinutes(5));
+
+    private static UiState WithNotices(params Notice[] notices) =>
+        UiStateBuilder.Build(View(AgentMode.Unlocked, LockState.Unlocked, strings: NoticeStrings) with
+        {
+            SessionId = "ses_1", EndsAt = T.AddMinutes(5), Notices = notices,
+        });
+
+    [Fact]
+    public void Notices_are_rendered_warnings_first()
+    {
+        var ui = WithNotices(
+            Notice("next-ses_1", "notice.next_booking", NoticeLevel.Info, ("time", "19:00")),
+            Notice("time-ses_1", "notice.time_left_5", NoticeLevel.Warning, ("minutes", "5"), ("canExtend", "1")));
+
+        Assert.Equal(
+            [
+                new NoticeItem("time-ses_1", "warning", "Quedan menos de 5 min", "Extiende desde tu teléfono"),
+                new NoticeItem("next-ses_1", "info", "Próxima reserva a las 19:00", null),
+            ],
+            ui.Notices);
+    }
+
+    [Fact]
+    public void Top_up_adds_its_hint_and_cannot_extend_adds_none()
+    {
+        var ui = WithNotices(
+            Notice("balance-ses_1", "notice.open_until", NoticeLevel.Info, ("time", "21:30"), ("topUp", "1")),
+            Notice("time-ses_1", "notice.time_left_5", NoticeLevel.Warning, ("minutes", "5"), ("canExtend", "0")));
+
+        Assert.Equal("Recarga desde tu teléfono", ui.Notices.Single(n => n.Id == "balance-ses_1").Hint);
+        Assert.Null(ui.Notices.Single(n => n.Id == "time-ses_1").Hint);
+    }
+
+    [Fact]
+    public void A_notice_whose_key_is_not_in_the_strings_is_not_shown()
+    {
+        var ui = WithNotices(
+            Notice("x-1", "notice.new_thing", NoticeLevel.Warning),
+            Notice("staff-1", "notice.staff", NoticeLevel.Info, ("text", "Hola")));
+
+        Assert.Equal(["staff-1"], ui.Notices.Select(n => n.Id));
+    }
+
+    [Fact]
+    public void Staff_text_is_passed_as_written()
+    {
+        var ui = WithNotices(Notice("staff-1", "notice.staff", NoticeLevel.Info, ("text", "<b>Hola</b> https://x.test")));
+
+        Assert.Equal("<b>Hola</b> https://x.test", ui.Notices.Single().Text);
+    }
+
+    [Fact]
+    public void Without_strings_no_notice_is_shown()
+    {
+        var ui = UiStateBuilder.Build(View(AgentMode.Unlocked, LockState.Unlocked) with
+        {
+            Notices = [Notice("staff-1", "notice.staff", NoticeLevel.Info, ("text", "Hola"))],
+        });
+
+        Assert.Empty(ui.Notices);
+    }
+
 }

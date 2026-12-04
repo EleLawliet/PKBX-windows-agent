@@ -49,8 +49,35 @@ public static class UiStateBuilder
             EndsAt: locked ? null : view.EndsAt,
             OffsetMs: view.OffsetMs,
             Games: [.. view.Games.Select(g => games is null ? new GameItem(g.Id, g.Name) : games(g)).OfType<GameItem>()],
+            Notices: Notices(view),
             SeeStaff: view.Mode == AgentMode.SeeStaff,
             Online: view.Online);
+    }
+
+    /// <summary>
+    /// The view's notices rendered from the arena's strings, warnings first and then in the server's
+    /// order. A notice whose key the strings lack is not shown (no raw key on screen).
+    /// </summary>
+    private static IReadOnlyList<NoticeItem> Notices(AgentView view)
+    {
+        if (view.Strings is not { } strings || view.Notices.Count == 0) return [];
+        return
+        [
+            .. view.Notices
+                .Where(n => strings.Messages.ContainsKey(n.Key))
+                .OrderBy(n => n.Level == NoticeLevel.Warning ? 0 : 1) // stable: keeps the server's order within a level
+                .Select(n => new NoticeItem(n.Id, n.Level == NoticeLevel.Warning ? "warning" : "info",
+                    strings.Render(n.Key, n.Params), HintOf(n, strings))),
+        ];
+    }
+
+    /// <summary><c>canExtend: 1</c> → extend from the phone; <c>topUp: 1</c> → top up from the phone.</summary>
+    private static string? HintOf(Notice notice, Strings strings)
+    {
+        var key = notice.Params.GetValueOrDefault("canExtend") == "1" ? "notice.extend_from_phone"
+            : notice.Params.GetValueOrDefault("topUp") == "1" ? "notice.open_top_up"
+            : null;
+        return key is not null && strings.Messages.ContainsKey(key) ? strings.Render(key) : null;
     }
 
     private static string ModeOf(AgentView view, bool locked)

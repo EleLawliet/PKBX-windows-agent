@@ -20,7 +20,7 @@ public sealed class PipeTests : IAsyncDisposable
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
 
     private static UiState Ui(string mode) => new(mode, mode != "unlocked", null, null, "PC 3", null, null, null, null,
-        null, 0, [], false, true);
+        null, 0, [], [], false, true);
 
     private static async Task Until(Func<bool> condition, int timeoutMs = 5_000)
     {
@@ -116,7 +116,7 @@ public sealed class PipeTrustTests : IAsyncDisposable
     {
         _server = new PipeServer(_name);
         _server.Publish(new UiState("unlocked", false, null, null, null, null, null, null, "ses_x",
-            DateTimeOffset.UtcNow.AddHours(10), 0, [], false, true));
+            DateTimeOffset.UtcNow.AddHours(10), 0, [], [], false, true));
         _server.Start();
     }
 

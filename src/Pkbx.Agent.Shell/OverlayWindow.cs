@@ -3,12 +3,14 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Pkbx.Agent.Shell.Rules;
+using Pkbx.Ipc;
 
 namespace Pkbx.Agent.Shell;
 
 /// <summary>
-/// The countdown in the corner of the primary monitor during the last 5 minutes. Click-through and
-/// never focused, so it cannot get in the way of the game (<see cref="OverlayPolicy"/>).
+/// The countdown in the corner of the primary monitor during the last 5 minutes, or while the server
+/// has notices, listed under it. Click-through and never focused, so it cannot get in the way of the
+/// game (<see cref="OverlayPolicy"/>).
 /// </summary>
 internal sealed class OverlayWindow : Window
 {
@@ -17,6 +19,8 @@ internal sealed class OverlayWindow : Window
     private readonly Border _box = new() { CornerRadius = new CornerRadius(12), Padding = new Thickness(24, 12, 24, 12) };
     private readonly TextBlock _time = new() { FontSize = 40, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _label = new() { FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly NoticeList _notices = new(fontSize: 18, maxWidth: 420);
+    private IReadOnlyList<NoticeItem>? _shown;
     private bool _closing;
 
     public OverlayWindow()
@@ -36,11 +40,14 @@ internal sealed class OverlayWindow : Window
         stack.Children.Add(_time);
         stack.Children.Add(_label);
         _box.Child = stack;
-        Content = _box;
+        var root = new StackPanel();
+        root.Children.Add(_box);
+        root.Children.Add(_notices);
+        Content = root;
         SourceInitialized += (_, _) => Native.MakeClickThrough(this);
     }
 
-    public void Update(OverlayLook lookNow, TimeSpan remaining, string label, Look look)
+    public void Update(OverlayLook lookNow, TimeSpan remaining, string label, Look look, IReadOnlyList<NoticeItem> notices)
     {
         if (lookNow == OverlayLook.Hidden)
         {
@@ -52,15 +59,18 @@ internal sealed class OverlayWindow : Window
         FontFamily = look.Font;
         _time.Text = OverlayPolicy.Format(remaining);
         _label.Text = label;
-        Opacity = lookNow == OverlayLook.Full ? 1 : DimmedOpacity;
-        if (!IsVisible)
+        if (!ReferenceEquals(notices, _shown))
         {
-            Show();
-            var area = SystemParameters.WorkArea;
-            UpdateLayout();
-            Left = area.Right - ActualWidth - 24;
-            Top = area.Top + 24;
+            _notices.Show(notices, look);
+            _shown = notices;
         }
+        Opacity = lookNow == OverlayLook.Full ? 1 : DimmedOpacity;
+        if (!IsVisible) Show();
+        // the notices change its size: keep it in the top right corner
+        var area = SystemParameters.WorkArea;
+        UpdateLayout();
+        Left = area.Right - ActualWidth - 24;
+        Top = area.Top + 24;
         Native.KeepOnTop(this);
     }
 

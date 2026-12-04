@@ -22,16 +22,22 @@ public enum ScreenMode { Locked, Pending, Unlocked, Hold, SeeStaff, UpdateRequir
 /// <summary>What the station shows: a mode plus a message key into <see cref="Strings"/> with its parameters.</summary>
 public sealed record Screen(ScreenMode Mode, string Key, IReadOnlyDictionary<string, string> Params);
 
-public sealed record Strings(string Locale, string Etag, IReadOnlyDictionary<string, string> Messages)
+public sealed partial record Strings(string Locale, string Etag, IReadOnlyDictionary<string, string> Messages)
 {
-    /// <summary>Resolves <paramref name="key"/>, filling <c>{name}</c> placeholders. Falls back to the key itself.</summary>
+    /// <summary>
+    /// Resolves <paramref name="key"/>, filling <c>{name}</c> placeholders in one pass: a value is
+    /// never read again for placeholders (a staff message shows as written). Unknown names stay as
+    /// they are. Falls back to the key itself.
+    /// </summary>
     public string Render(string key, IReadOnlyDictionary<string, string>? parameters = null)
     {
         if (!Messages.TryGetValue(key, out var text)) return key;
         if (parameters is null) return text;
-        foreach (var (name, value) in parameters) text = text.Replace("{" + name + "}", value);
-        return text;
+        return Placeholder().Replace(text, m => parameters.TryGetValue(m.Groups[1].Value, out var value) ? value : m.Value);
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\{(\w+)\}")]
+    private static partial System.Text.RegularExpressions.Regex Placeholder();
 }
 
 public sealed record BrandColors(

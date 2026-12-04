@@ -31,8 +31,15 @@ public sealed record UiState(
     DateTimeOffset? EndsAt,
     long OffsetMs,
     IReadOnlyList<GameItem> Games,
+    IReadOnlyList<NoticeItem> Notices,
     bool SeeStaff,
     bool Online) : IpcMessage;
+
+/// <summary>
+/// A server notice, already rendered: <see cref="Level"/> is <c>info</c> or <c>warning</c> (shown more
+/// prominently), <see cref="Hint"/> an optional second line. Plain text: the shell never parses it.
+/// </summary>
+public sealed record NoticeItem(string Id, string Level, string Text, string? Hint);
 
 public sealed record BrandInfo(
     string Name,

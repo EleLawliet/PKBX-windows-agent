@@ -15,7 +15,7 @@ namespace Pkbx.Agent.Shell;
 internal sealed class ShellController : IDisposable
 {
     private static readonly UiState Starting = new("starting", true, "Iniciando…", null, null, null, null, null, null,
-        null, 0, [], false, false);
+        null, 0, [], [], false, false);
 
     private readonly PipeClient _pipe;
     private readonly Dispatcher _ui;
@@ -28,6 +28,8 @@ internal sealed class ShellController : IDisposable
     private UiState _state = Starting;
     private Look _look = Look.From(null);
     private DateTime? _overlayShownAt;
+    private string _noticeIds = "";
+    private DateTime _noticesChangedAt = DateTime.MinValue;
     private Countdown? _countdown;
 
     public ShellController(PipeClient pipe, Dispatcher ui)
@@ -59,6 +61,12 @@ internal sealed class ShellController : IDisposable
     private void Apply(UiState state)
     {
         if (state.SessionId != _state.SessionId || state.EndsAt != _state.EndsAt) _overlayShownAt = null;
+        var ids = string.Join("\n", state.Notices.Select(n => n.Id));
+        if (ids != _noticeIds)
+        {
+            _noticeIds = ids;
+            _noticesChangedAt = DateTime.UtcNow; // a new or gone notice flashes the overlay
+        }
         _state = state;
         // read the wall clock once, now, with the service's fresh offset; then count on the monotonic clock
         _countdown = state.EndsAt is { } endsAt
@@ -118,20 +126,17 @@ internal sealed class ShellController : IDisposable
     {
         if (locked || _countdown is null)
         {
-            _overlay.Update(OverlayLook.Hidden, TimeSpan.Zero, "", _look);
+            _overlay.Update(OverlayLook.Hidden, TimeSpan.Zero, "", _look, []);
             _overlayShownAt = null;
             return;
         }
         var remaining = Remaining();
-        if (remaining > OverlayPolicy.Window)
-        {
-            _overlay.Update(OverlayLook.Hidden, remaining, "", _look);
-            _overlayShownAt = null;
-            return;
-        }
-        _overlayShownAt ??= DateTime.UtcNow;
-        var look = OverlayPolicy.Decide(remaining, DateTime.UtcNow - _overlayShownAt.Value);
-        _overlay.Update(look, remaining, "Tiempo restante", _look);
+        var now = DateTime.UtcNow;
+        var shownAt = _overlayShownAt ?? now;
+        var look = OverlayPolicy.Decide(remaining, now - shownAt, _state.Notices.Count > 0, now - _noticesChangedAt);
+        _overlayShownAt = look == OverlayLook.Hidden ? null : shownAt;
+        // whenever it shows, it shows the countdown too
+        _overlay.Update(look, remaining, "Tiempo restante", _look, _state.Notices);
     }
 
     private void OnDisplaysChanged(object? sender, EventArgs e) => _ui.BeginInvoke(() =>

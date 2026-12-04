@@ -3,8 +3,9 @@ namespace Pkbx.Agent.Shell.Rules;
 public enum OverlayLook { Hidden, Full, Dimmed }
 
 /// <summary>
-/// The countdown overlay over the player's game: nothing until 5:00 are left; then full colour for
-/// 6 s and dimmed after; full colour again for 6 s at 1:00. It never takes input (click-through).
+/// The countdown overlay over the player's game: nothing until 5:00 are left, unless the server has
+/// notices to show; then full colour for 6 s and dimmed after; full colour again for 6 s at 1:00 and
+/// whenever the notices change. It never takes input (click-through).
 /// </summary>
 public static class OverlayPolicy
 {
@@ -14,10 +15,18 @@ public static class OverlayPolicy
 
     /// <param name="remaining">Time left on the server clock.</param>
     /// <param name="visibleFor">How long the overlay has been showing in this session.</param>
-    public static OverlayLook Decide(TimeSpan remaining, TimeSpan visibleFor)
+    public static OverlayLook Decide(TimeSpan remaining, TimeSpan visibleFor) =>
+        Decide(remaining, visibleFor, hasNotices: false, sinceNoticesChanged: TimeSpan.MaxValue);
+
+    /// <param name="hasNotices">Whether there are notices to show: the overlay shows them at any time left.</param>
+    /// <param name="sinceNoticesChanged">How long since the set of notices last changed.</param>
+    public static OverlayLook Decide(TimeSpan remaining, TimeSpan visibleFor, bool hasNotices, TimeSpan sinceNoticesChanged)
     {
-        if (remaining <= TimeSpan.Zero || remaining > Window) return OverlayLook.Hidden;
-        if (visibleFor < Flash) return OverlayLook.Full;
+        if (remaining <= TimeSpan.Zero) return OverlayLook.Hidden;
+        var inWindow = remaining <= Window;
+        if (!inWindow && !hasNotices) return OverlayLook.Hidden;
+        if (hasNotices && sinceNoticesChanged < Flash) return OverlayLook.Full;
+        if (inWindow && visibleFor < Flash) return OverlayLook.Full;
         if (remaining <= LastMinute && remaining > LastMinute - Flash) return OverlayLook.Full;
         return OverlayLook.Dimmed;
     }

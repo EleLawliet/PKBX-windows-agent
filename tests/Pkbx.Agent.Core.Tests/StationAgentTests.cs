@@ -542,4 +542,28 @@ public sealed class StationAgentTests : IAsyncDisposable
 
         Assert.True(_store.State.Seq >= before + StationAgent.StaleSeqJump);
     }
+
+    [Fact]
+    public async Task A_notice_disappears_at_its_expiry_with_no_new_state()
+    {
+        await Start();
+        await Until(() => _agent.View.Online);
+        NoticeDto Staff(string id, double seconds) => new(id, "notice.staff",
+            new Dictionary<string, System.Text.Json.JsonElement> { ["text"] = System.Text.Json.JsonSerializer.SerializeToElement(id) },
+            "info", _platform.Now.AddSeconds(seconds));
+        Push(_platform.State(0, "none", "locked", notices: [Staff("staff-1", 3), Staff("staff-2", 60)], rev: 2));
+        await Until(() => _agent.View.Notices.Count == 2);
+
+        var changes = 0;
+        _agent.Changed += _ => Interlocked.Increment(ref changes);
+        await Advance(TimeSpan.FromSeconds(3) + TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+        await Until(() => _agent.View.Notices.Count == 1);
+
+        Assert.Equal("staff-2", _agent.View.Notices.Single().Id);
+        Assert.True(changes > 0);
+
+        Push(_platform.State(0, "none", "locked", rev: 3)); // the whole list, now empty
+        await Until(() => _agent.View.Notices.Count == 0);
+    }
+
 }

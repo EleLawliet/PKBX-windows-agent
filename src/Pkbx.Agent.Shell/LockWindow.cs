@@ -9,7 +9,8 @@ namespace Pkbx.Agent.Shell;
 /// <summary>
 /// Covers one monitor while the station is locked. The primary one shows the arena's brand, the
 /// server's message and the check-in QR (at least 400 px), the pairing code, or "see staff"; the
-/// others show the brand and the message. It cannot be closed by the player.
+/// others show the brand and the message. Every monitor lists the server's notices under the message
+/// (staff messages show with or without a session). It cannot be closed by the player.
 /// </summary>
 internal sealed class LockWindow : Window
 {
@@ -25,6 +26,7 @@ internal sealed class LockWindow : Window
     private readonly TextBlock _code = new() { FontSize = 120, FontWeight = FontWeights.Bold, FontFamily = new FontFamily("Consolas"), TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 40, 0, 0) };
     private readonly Image _qr = new() { Width = QrSide, Height = QrSide, Margin = new Thickness(0, 40, 0, 0) };
     private readonly Border _header = new() { Padding = new Thickness(32, 20, 32, 20) };
+    private readonly NoticeList _notices = new(fontSize: 26, maxWidth: 1000) { Margin = new Thickness(0, 24, 0, 0) };
     private string? _qrText;
     private bool _closing;
 
@@ -48,6 +50,7 @@ internal sealed class LockWindow : Window
         var center = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 1400 };
         center.Children.Add(_title);
         center.Children.Add(_body);
+        center.Children.Add(_notices);
         if (_primary)
         {
             center.Children.Add(_code);
@@ -77,6 +80,7 @@ internal sealed class LockWindow : Window
         _title.Text = state.Title ?? "";
         _body.Text = state.Body ?? "";
         _body.Visibility = string.IsNullOrEmpty(state.Body) ? Visibility.Collapsed : Visibility.Visible;
+        _notices.Show(state.Notices, look);
 
         if (_primary)
         {
